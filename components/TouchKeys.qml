@@ -24,7 +24,7 @@ Column {
     spacing: 6
     width: 664
 
-    readonly property var utilityTokens: ["Escape", "Tab", "ctrl", "alt", "Up", "Down", "Left", "Right", "clip", "im"]
+    readonly property var utilityTokens: ["Escape", "Tab", "ctrl", "alt", "Up", "Down", "Left", "Right", "clip", "im", "layout"]
 
     readonly property var altMap: ({
         "q": ["1"], "w": ["2"], "e": ["3", "é", "è", "ê", "ë", "€"],
@@ -78,7 +78,7 @@ Column {
             || token === "Return" || token === "space" || token === "hide" || token === "emoji"
             || token === "ctrl" || token === "alt" || token === "Escape" || token === "Tab"
             || token === "Left" || token === "Right" || token === "Up" || token === "Down"
-            || token === "clip" || token === "im"
+            || token === "clip" || token === "im" || token === "layout"
     }
 
     function isRepeatable(token: string): bool {
@@ -120,6 +120,7 @@ Column {
         case "alt": return "Alt"
         case "clip": return "Clip"
         case "im": return "IM"
+        case "layout": return ShellState.oskSplitMode ? "Split" : "Float"
         case "Left": return "←"
         case "Right": return "→"
         case "Up": return "↑"
@@ -136,6 +137,7 @@ Column {
         case "emoji": return "Emoji picker"
         case "clip": return "Clipboard history"
         case "im": return "Switch input method"
+        case "layout": return ShellState.oskSplitMode ? "Switch keyboard to floating overlay" : "Switch keyboard to split layout"
         case "shift": return capsLock ? "Caps lock on" : (shifted ? "Shift on" : "Shift")
         case "Left": return "Left arrow"
         case "Right": return "Right arrow"
@@ -179,6 +181,10 @@ Column {
         }
         if (token === "im") {
             Compositor.toggleInputMethod()
+            return
+        }
+        if (token === "layout") {
+            ShellState.oskSplitMode = !ShellState.oskSplitMode
             return
         }
         if (token === "more") {
@@ -352,6 +358,7 @@ Column {
                 selected: (modelData === "ctrl" && keys.ctrlActive)
                     || (modelData === "alt" && keys.altActive)
                     || (modelData === "clip" && keys.page === 4)
+                    || (modelData === "layout" && ShellState.oskSplitMode)
                 compact: true
             }
         }

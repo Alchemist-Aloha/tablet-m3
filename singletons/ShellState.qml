@@ -43,6 +43,7 @@ Singleton {
     property alias hapticStrength: saved.hapticStrength
     property alias navMode: saved.navMode
     property alias lockNotifications: saved.lockNotifications
+    property alias oskSplitMode: saved.oskSplitMode
 
     property real backProgress: 0
     property real backDistance: 0
@@ -516,6 +517,7 @@ Singleton {
             property int hapticStrength: 70
             property string navMode: "gesture"
             property bool lockNotifications: true
+            property bool oskSplitMode: false
         }
     }
 

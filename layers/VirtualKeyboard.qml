@@ -8,10 +8,16 @@ Layer {
     id: window
     property bool blocked: false
     readonly property int bottomSafeInset: 20
+    // In split layout mode, reserve the keyboard height as a Wayland exclusive zone when open
+    // for external app windows so Hyprland tiles the app directly above the keyboard with zero overlap.
+    readonly property bool splitActive: ShellState.oskSplitMode && ShellState.oskRequested
+        && !ShellState.oskTarget && !blocked && !ShellState.locked
     // Render on WlrLayer.Top so the WlrLayer.Overlay bottom pull-up indicator sits cleanly above
     // the keyboard's bottom safe area without ever blocking swipe-up / multitask gestures.
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "tablet-m3-keyboard"
+    exclusionMode: splitActive ? ExclusionMode.Normal : ExclusionMode.Ignore
+    exclusiveZone: splitActive ? window.implicitHeight : 0
     anchors { left: true; right: true; bottom: true }
     margins.bottom: 0
     implicitHeight: keyboard.implicitHeight + 22 + bottomSafeInset
@@ -52,8 +58,16 @@ Layer {
         width: parent.width
         height: window.implicitHeight
         color: Theme.surfaceContainer
-        topLeftRadius: 24
-        topRightRadius: 24
+        topLeftRadius: window.splitActive ? 0 : 24
+        topRightRadius: window.splitActive ? 0 : 24
+
+        Rectangle {
+            visible: window.splitActive
+            anchors { top: parent.top; left: parent.left; right: parent.right }
+            height: 1
+            color: Theme.outlineVariant
+            opacity: 0.35
+        }
 
         // Interactive swipe-down grab handle visual pill (moves with keyboardSurface)
         Item {

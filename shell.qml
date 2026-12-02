@@ -185,6 +185,7 @@ ShellRoot {
         function open(): void { ShellState.openOsk(); }
         function hide(): void { ShellState.hideOsk(); }
         function toggle(): void { ShellState.toggleOsk(); }
+        function toggleLayout(): void { ShellState.oskSplitMode = !ShellState.oskSplitMode; }
         function focus(typing: bool): void {
             if (!typing) {
                 if (ShellState.oskFromExternalFocus) hide();
