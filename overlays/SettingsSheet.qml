@@ -433,6 +433,22 @@ Scope {
                 }
 
                 Divider {}
+                SectionTitle { text: "Status bar" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    SettingText { text: "Screen refresh rate" }
+                    M3Button {
+                        text: ShellState.showRefreshRate ? "Show" : "Hide"
+                        selected: ShellState.showRefreshRate
+                        onClicked: {
+                            Haptics.uiTick()
+                            ShellState.showRefreshRate = !ShellState.showRefreshRate
+                        }
+                    }
+                }
+
+                Divider {}
                 SectionTitle { text: "Lock screen" }
                 RowLayout {
                     Layout.fillWidth: true

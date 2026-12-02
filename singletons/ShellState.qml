@@ -44,6 +44,7 @@ Singleton {
     property alias navMode: saved.navMode
     property alias lockNotifications: saved.lockNotifications
     property alias oskSplitMode: saved.oskSplitMode
+    property alias showRefreshRate: saved.showRefreshRate
 
     property real backProgress: 0
     property real backDistance: 0
@@ -518,6 +519,7 @@ Singleton {
             property string navMode: "gesture"
             property bool lockNotifications: true
             property bool oskSplitMode: false
+            property bool showRefreshRate: false
         }
     }
 

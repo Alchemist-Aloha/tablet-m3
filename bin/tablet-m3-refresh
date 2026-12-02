@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Print the panel's measured refresh rate (Hz) once a second.
+
+With VRR the scanout rate follows the content, so the configured mode is not
+the real rate. This waits for vblanks in batches (never commits anything) and
+reports vblanks per second from their sequence numbers and timestamps. The
+counter is only exact while vblank interrupts are on, hence waiting rather
+than querying. Prints nothing while the display is off.
+"""
+import fcntl
+import glob
+import struct
+import sys
+import time
+
+WAIT_VBLANK = 0xC018643A  # DRM_IOWR(0x3a, union drm_wait_vblank), 24 bytes
+RELATIVE = 0x1            # _DRM_VBLANK_RELATIVE
+BATCH = 6                 # vblanks per wait: 4-20 wakeups a second at 24-120 Hz
+INTERVAL = 1.0
+
+
+def query(fd, frames=BATCH):
+    """Wait for `frames` vblanks; return (sequence, timestamp in s), or None."""
+    buf = bytearray(struct.pack("=IIQ", RELATIVE, frames, 0) + bytes(8))
+    try:
+        fcntl.ioctl(fd, WAIT_VBLANK, buf)
+    except OSError:
+        return None
+    _, seq, sec, usec = struct.unpack("=IIqq", buf)
+    return seq, sec + usec / 1e6
+
+
+def open_card():
+    for path in sorted(glob.glob("/dev/dri/card*")):
+        try:
+            f = open(path, "rb", buffering=0)
+        except OSError:
+            continue
+        if query(f, 1) is not None:
+            return f
+        f.close()
+    return None
+
+
+def main():
+    card = None
+    base = None
+    while True:
+        card = card or open_card()
+        now = query(card) if card else None
+        if now is None:
+            base = None  # display off or no card: say nothing
+            time.sleep(INTERVAL)
+            continue
+        if base is None:
+            base = now
+        elif now[1] - base[1] >= INTERVAL:
+            hz = ((now[0] - base[0]) & 0xFFFFFFFF) / (now[1] - base[1])
+            print(round(hz), flush=True)
+            base = now
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, BrokenPipeError):
+        sys.exit(0)

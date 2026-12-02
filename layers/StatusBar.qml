@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import QtQuick.Templates as T
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import "../components"
@@ -32,6 +33,15 @@ Layer {
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
+    }
+
+    // Measured scanout rate (follows content with VRR); the helper runs only while shown.
+    property string refreshRate: ""
+    Process {
+        running: ShellState.showRefreshRate
+        command: ["python3", Quickshell.shellDir + "/bin/tablet-m3-refresh"]
+        stdout: SplitParser { onRead: line => bar.refreshRate = line.trim() }
+        onRunningChanged: if (!running) bar.refreshRate = ""
     }
 
     component StatusActionBtn: T.AbstractButton {
@@ -149,6 +159,16 @@ Layer {
     Row {
         anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
         spacing: 9
+
+        // Refresh rate
+        M3Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: ShellState.showRefreshRate && bar.refreshRate.length > 0
+            color: Theme.fgSurfaceVariant
+            font.pixelSize: 12
+            text: qsTr("%1 Hz").arg(bar.refreshRate)
+            Accessible.name: qsTr("Refresh rate %1 hertz").arg(bar.refreshRate)
+        }
 
         // Night Light indicator
         Shape {
