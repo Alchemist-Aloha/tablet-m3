@@ -326,10 +326,17 @@ case ${1:-} in
         printf '%s\n' "$file"
         ;;
     power)
+        unset LD_LIBRARY_PATH
         case ${2:-} in
             suspend) systemctl suspend ;;
-            reboot) systemctl reboot ;;
-            fastboot) systemctl reboot --reboot-argument=bootloader ;;
+            reboot)
+                busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SetRebootParameter s "" >/dev/null 2>&1 || true
+                systemctl reboot
+                ;;
+            fastboot)
+                busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SetRebootParameter s bootloader
+                busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager Reboot b false
+                ;;
             poweroff) systemctl poweroff ;;
             *) exit 2 ;;
         esac
