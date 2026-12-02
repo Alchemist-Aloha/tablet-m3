@@ -28,6 +28,25 @@ notification_free() { [[ -z $(notification_owner) ]]; }
 notification_from() { [[ $(ps -p "$(notification_owner)" -o comm= 2>/dev/null) == "$1" ]]; }
 complain() { printf '%s\n' "$*" >&2; notify-send 'Tablet shell' "$*" 2>/dev/null || true; }
 compositor_unlocked() { timeout 2 "$runtime/bin/tablet-m3-check-unlocked"; }
+sh_quote() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+exec_in_hyprland() {
+    local cmd=$1
+    # Spawn via Hyprland so child processes (quickshell, tablet-m3-rotate,
+    # monitor-sensor) inherit Hyprland's active seat0 graphical session rather
+    # than a caller's SSH/non-seat0 session (required by iio-sensor-proxy).
+    if [[ $cmd != *"]=]"* ]] && [[ $(hyprctl eval "hl.dispatch(hl.dsp.exec_cmd([=[$cmd]=]))" 2>/dev/null || true) == ok ]]; then
+        return 0
+    fi
+    if [[ $(hyprctl dispatch exec "$cmd" 2>/dev/null || true) == ok ]]; then
+        return 0
+    fi
+    return 1
+}
+start_qs() {
+    local cmd
+    cmd="TABLET_M3_MODE_START=1 exec $(sh_quote "$root/bin/qs") -c tablet-m3 -n -d </dev/null >$(sh_quote "$state/tablet-m3.log") 2>&1"
+    exec_in_hyprland "$cmd" || TABLET_M3_MODE_START=1 "$root/bin/qs" -c tablet-m3 -n -d 9>&- >"$state/tablet-m3.log" 2>&1
+}
 configure_fcitx() {
     local pid
     [[ -r $runtime/lib/fcitx5/libtabletm3focus.so ]] || return 0
@@ -38,12 +57,14 @@ configure_fcitx() {
         fcitx5 --replace -d 9>&- </dev/null >"$state/fcitx.log" 2>&1 || true
 }
 launch_noctalia() {
-    if not_running noctalia; then noctalia </dev/null >"$state/noctalia.log" 2>&1 9>&- & fi
+    if not_running noctalia; then
+        exec_in_hyprland "exec noctalia </dev/null >$(sh_quote "$state/noctalia.log") 2>&1" || noctalia </dev/null >"$state/noctalia.log" 2>&1 9>&- &
+    fi
     if [[ -x $old_rotation ]] && ! pgrep -u "$UID" -f "^bash $old_rotation\$" >/dev/null; then
-        "$old_rotation" </dev/null >"$state/noctalia-rotation.log" 2>&1 9>&- &
+        exec_in_hyprland "exec $(sh_quote "$old_rotation") </dev/null >$(sh_quote "$state/noctalia-rotation.log") 2>&1" || "$old_rotation" </dev/null >"$state/noctalia-rotation.log" 2>&1 9>&- &
     fi
     if [[ -x $old_keyboard ]] && not_running floatkb; then
-        "$old_keyboard" </dev/null >"$state/noctalia-keyboard.log" 2>&1 9>&- &
+        exec_in_hyprland "exec $(sh_quote "$old_keyboard") </dev/null >$(sh_quote "$state/noctalia-keyboard.log") 2>&1" || "$old_keyboard" </dev/null >"$state/noctalia-keyboard.log" 2>&1 9>&- &
     fi
     wait_until notification_from noctalia
 }
@@ -130,7 +151,7 @@ if [[ $need_reload == true ]]; then
 fi
 "$root/bin/tablet-m3-control" sync-touch DSI-1 >/dev/null 2>&1 || true
 configure_fcitx
-if ! TABLET_M3_MODE_START=1 "$root/bin/qs" -c tablet-m3 -n -d 9>&- >"$state/tablet-m3.log" 2>&1 || ! wait_until qs_running || ! wait_until notification_from quickshell; then
+if ! start_qs || ! wait_until qs_running || ! wait_until notification_from quickshell; then
     rollback
     trap - EXIT
     complain "Tablet M3 did not start. See $state/tablet-m3.log."

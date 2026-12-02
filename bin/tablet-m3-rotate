@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Scrub Quickshell runtime LD_LIBRARY_PATH so system gdbus / monitor-sensor
+# always resolve against host GLib/GIO libraries.
+unset LD_LIBRARY_PATH
+
 script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 control="$script_dir/tablet-m3-control"
 output=${1:-DSI-1}
@@ -56,7 +60,7 @@ fi
 # Stream orientation changes with debounce (prevents rapid tilt bursts from dropping modesets).
 pending_t=""
 while true; do
-    coproc SENSOR_PROC { exec monitor-sensor --accel 2>/dev/null; }
+    coproc SENSOR_PROC { exec monitor-sensor --accel 2>"$state_dir/rotate-watcher.log"; }
     sensor_pid=$SENSOR_PROC_PID
 
     while true; do
@@ -86,6 +90,7 @@ while true; do
             *) continue ;;
         esac
         o=${o%%,*}
+        o=${o%%[[:space:]]*}
         t=$(map_orientation "$o")
         [[ -n $t ]] && pending_t=$t
     done
