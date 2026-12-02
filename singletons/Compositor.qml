@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import Quickshell.Services.Pipewire
 
 Singleton {
@@ -211,6 +212,16 @@ Singleton {
         const list = Hyprland.toplevels.values;
         for (let i = 0; i < list.length; ++i) {
             if (list[i].wayland === toplevel) return list[i];
+        }
+        return null;
+    }
+    function currentActiveToplevel() {
+        if (ToplevelManager.activeToplevel) return ToplevelManager.activeToplevel;
+        if (Hyprland.activeToplevel && Hyprland.activeToplevel.wayland) return Hyprland.activeToplevel.wayland;
+        const ws = Hyprland.focusedWorkspace;
+        if (ws && ws.toplevels && ws.toplevels.values && ws.toplevels.values.length > 0) {
+            const last = ws.toplevels.values[ws.toplevels.values.length - 1];
+            if (last && last.wayland) return last.wayland;
         }
         return null;
     }

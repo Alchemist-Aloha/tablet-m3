@@ -54,6 +54,7 @@ Singleton {
     property bool appSwipeActive: false
     property string appSwipePhase: "idle" // idle | dragging | overview_peek | settling_home | settling_recents | settling_cancel
     property var appSwipeToplevel: null
+    property var recentsTargetToplevel: null
     property double lastAppSwipeMs: 0
     readonly property alias appSwipeScale: appSwipeScaleSpring.value
     readonly property alias appSwipeX: appSwipeXSpring.value
@@ -144,6 +145,7 @@ Singleton {
         hideOsk();
         appSwipeSettleTimer.stop();
         appSwipeToplevel = toplevel || null;
+        recentsTargetToplevel = appSwipeToplevel;
         appSwipeActive = true;
         appSwipePhase = "dragging";
         lastAppSwipeMs = Date.now();

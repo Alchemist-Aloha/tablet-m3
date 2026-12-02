@@ -66,7 +66,7 @@ hl.layer_rule({
 })
 hl.layer_rule({
     name = "tablet-m3-panel-blur",
-    match = {namespace = "^tablet-m3-(shade|recents)$"},
+    match = {namespace = "^tablet-m3-shade$"},
     blur = true,
     ignore_alpha = 0.01,
 })

@@ -383,7 +383,7 @@ Scope {
                     if (route === "apps") {
                         if (!appSwipeStarted && distance >= 6) {
                             appSwipeStarted = true;
-                            ShellState.beginAppSwipe(ToplevelManager.activeToplevel);
+                            ShellState.beginAppSwipe(Compositor.currentActiveToplevel());
                         }
                         if (appSwipeStarted) {
                             const sh = Math.max(1, (navigation.screen?.height ?? 714) - edges.statusInset);

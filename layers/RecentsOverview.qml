@@ -21,15 +21,17 @@ Layer {
     readonly property real frameTop: 0
     readonly property real navBottom: 20
     property var splitAnchor: null
+    property var pendingFocusToplevel: null
 
     function localUrl(path): string {
         if (!path || !path.startsWith("/")) return "";
         return "file://" + path.split("/").map(encodeURIComponent).join("/");
     }
 
-    function centerOnToplevel(target): void {
+    function applyCenterOnToplevel(target): bool {
         const windows = ToplevelManager.toplevels.values;
-        let index = 0;
+        if (!windows || windows.length === 0) return false;
+        let index = -1;
         if (target) {
             for (let i = 0; i < windows.length; i++) {
                 if (windows[i] === target) {
@@ -38,10 +40,25 @@ Layer {
                 }
             }
         }
-        if (windows.length > 0) {
-            cards.currentIndex = index;
+        if (index < 0) index = 0;
+        cards.currentIndex = index;
+        if (cards.width > 0) {
+            cards.forceLayout();
             cards.positionViewAtIndex(index, ListView.Center);
+            return true;
         }
+        return false;
+    }
+
+    function centerOnToplevel(target): void {
+        const resolved = target || ShellState.appSwipeToplevel || ShellState.recentsTargetToplevel || Compositor.currentActiveToplevel();
+        pendingFocusToplevel = resolved;
+        applyCenterOnToplevel(resolved);
+        Qt.callLater(() => {
+            if (overview.visible && overview.pendingFocusToplevel === resolved && !cards.dragging && !cards.flicking) {
+                overview.applyCenterOnToplevel(resolved);
+            }
+        });
     }
 
     anchors { top: true; right: true; bottom: true; left: true }
@@ -69,7 +86,14 @@ Layer {
         target: ShellState
         function onAppSwipeVisibleChanged() {
             if (ShellState.appSwipeVisible) {
-                overview.centerOnToplevel(ShellState.appSwipeToplevel || ToplevelManager.activeToplevel);
+                overview.centerOnToplevel(ShellState.appSwipeToplevel || Compositor.currentActiveToplevel());
+            }
+        }
+        function onRecentsOpenChanged() {
+            if (ShellState.recentsOpen) {
+                overview.centerOnToplevel(ShellState.appSwipeToplevel || ShellState.recentsTargetToplevel || Compositor.currentActiveToplevel());
+            } else {
+                ShellState.recentsTargetToplevel = null;
             }
         }
     }
@@ -77,10 +101,11 @@ Layer {
     onVisibleChanged: {
         if (!visible) {
             splitAnchor = null;
+            pendingFocusToplevel = null;
             return;
         }
         splitAnchor = null;
-        centerOnToplevel(ShellState.appSwipeToplevel || ToplevelManager.activeToplevel);
+        centerOnToplevel(ShellState.appSwipeToplevel || ShellState.recentsTargetToplevel || Compositor.currentActiveToplevel());
     }
 
     FocusScope {
@@ -109,8 +134,8 @@ Layer {
                 anchors.fill: parent
                 scale: 1.04 - 0.04 * overview.dragZoomFactor
                 source: "../components/HomeBackdrop.svg"
-                sourceSize.width: 1600
-                sourceSize.height: 1600
+                sourceSize.width: 960
+                sourceSize.height: 960
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 visible: swipeCustomWallpaper.status !== Image.Ready
@@ -120,6 +145,8 @@ Layer {
                 anchors.fill: parent
                 scale: 1.04 - 0.04 * overview.dragZoomFactor
                 source: ShellState.wallpaper.length ? overview.localUrl(ShellState.wallpaper) : ""
+                sourceSize.width: 960
+                sourceSize.height: 960
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 visible: status === Image.Ready
@@ -229,17 +256,54 @@ Layer {
                 readonly property real cardWidth: Math.min(620, width * 0.72)
                 readonly property real cardHeight: Math.min(height - 16, cardWidth * 0.88)
                 readonly property real gutter: (width - cardWidth) / 2
+                property bool focusedLiveReady: false
+                readonly property bool canPromoteLive: overview.visible && ShellState.recentsOpen
+                    && !ShellState.appSwipeVisible && !moving && !dragging && count > 0
+
+                function scheduleFocusedLive(): void {
+                    focusedLiveReady = false;
+                    if (canPromoteLive) focusedLiveTimer.restart();
+                    else focusedLiveTimer.stop();
+                }
+
+                onCanPromoteLiveChanged: scheduleFocusedLive()
+                onCurrentIndexChanged: scheduleFocusedLive()
+
+                Timer {
+                    id: focusedLiveTimer
+                    interval: 650
+                    onTriggered: {
+                        if (cards.canPromoteLive) cards.focusedLiveReady = true;
+                    }
+                }
 
                 visible: count > 0
                 clip: true
                 model: ToplevelManager.toplevels
+                onDraggingChanged: if (dragging) overview.pendingFocusToplevel = null
                 onWidthChanged: {
-                    if (count > 0 && currentIndex >= 0)
-                        Qt.callLater(() => { if (cards.count > 0) cards.positionViewAtIndex(cards.currentIndex, ListView.Center); });
+                    if (count > 0) {
+                        Qt.callLater(() => {
+                            if (cards.count <= 0) return;
+                            if (overview.pendingFocusToplevel && !cards.dragging && !cards.flicking) {
+                                overview.applyCenterOnToplevel(overview.pendingFocusToplevel);
+                            } else if (cards.currentIndex >= 0) {
+                                cards.positionViewAtIndex(cards.currentIndex, ListView.Center);
+                            }
+                        });
+                    }
+                }
+                onCountChanged: {
+                    if (count > 0 && overview.pendingFocusToplevel && !cards.dragging && !cards.flicking) {
+                        Qt.callLater(() => {
+                            if (overview.pendingFocusToplevel && !cards.dragging && !cards.flicking)
+                                overview.applyCenterOnToplevel(overview.pendingFocusToplevel);
+                        });
+                    }
                 }
                 orientation: ListView.Horizontal
                 spacing: 18
-                cacheBuffer: cardWidth
+                cacheBuffer: Math.round(cardWidth * 0.7)
                 leftMargin: gutter
                 rightMargin: gutter
                 boundsBehavior: Flickable.DragOverBounds
@@ -546,10 +610,36 @@ Layer {
                                     anchors.centerIn: parent
                                     active: card.inViewport
                                     sourceComponent: ScreencopyView {
+                                        id: cardCapture
                                         captureSource: card.modelData
-                                        live: true
+                                        // Static one-shot thumbnail by default; promote ONLY the focused centered card
+                                        // to live after resting on it for 650ms (drops back to static immediately on scroll/close).
+                                        live: cards.focusedLiveReady && card.ListView.isCurrentItem
+                                            && !card.dismissing && !swipeClose.inFlight
                                         paintCursor: false
                                         constraintSize: Qt.size(preview.parent.width, preview.parent.height)
+                                        property int snapTries: 0
+
+                                        Timer {
+                                            id: cardSnapTimer
+                                            interval: 24
+                                            repeat: true
+                                            running: !cardCapture.live && !cardCapture.hasContent && !!cardCapture.captureSource
+                                            onTriggered: {
+                                                if (!cardCapture.captureSource || cardCapture.hasContent || cardCapture.live || cardCapture.snapTries >= 6) {
+                                                    stop();
+                                                    return;
+                                                }
+                                                cardCapture.snapTries += 1;
+                                                cardCapture.captureFrame();
+                                            }
+                                        }
+
+                                        onCaptureSourceChanged: {
+                                            snapTries = 0;
+                                            if (captureSource && !live) cardSnapTimer.restart();
+                                        }
+                                        onHasContentChanged: if (hasContent) cardSnapTimer.stop()
                                     }
                                 }
 
@@ -690,16 +780,37 @@ Layer {
                     anchors { fill: parent; margins: liveAppCard.cardRadius > 2 ? 2 : 0 }
                     clip: true
 
-                    Loader {
-                        id: livePreviewLoader
+                    // Pre-allocated one-shot snapshot view: captures 1 single GPU frame at drag start
+                    // and transforms that cached texture at 120fps with zero continuous screencopy overhead.
+                    ScreencopyView {
+                        id: swipeSnapshot
                         anchors.centerIn: parent
-                        active: liveAppCard.visible && !!liveAppCard.activeTl
-                        sourceComponent: ScreencopyView {
-                            captureSource: liveAppCard.activeTl
-                            live: true
-                            paintCursor: false
-                            constraintSize: Qt.size(livePreviewBox.width, livePreviewBox.height)
+                        captureSource: liveAppCard.visible ? liveAppCard.activeTl : null
+                        live: false
+                        paintCursor: false
+                        constraintSize: Qt.size(livePreviewBox.width, livePreviewBox.height)
+                        property int snapTries: 0
+
+                        Timer {
+                            id: swipeSnapTimer
+                            interval: 16
+                            repeat: true
+                            running: !swipeSnapshot.hasContent && !!swipeSnapshot.captureSource
+                            onTriggered: {
+                                if (!swipeSnapshot.captureSource || swipeSnapshot.hasContent || swipeSnapshot.snapTries >= 8) {
+                                    stop();
+                                    return;
+                                }
+                                swipeSnapshot.snapTries += 1;
+                                swipeSnapshot.captureFrame();
+                            }
                         }
+
+                        onCaptureSourceChanged: {
+                            snapTries = 0;
+                            if (captureSource) swipeSnapTimer.restart();
+                        }
+                        onHasContentChanged: if (hasContent) swipeSnapTimer.stop()
                     }
                 }
 
