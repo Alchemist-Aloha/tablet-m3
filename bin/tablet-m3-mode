@@ -48,11 +48,10 @@ launch_noctalia() {
     wait_until notification_from noctalia
 }
 restore_noctalia() {
-    if [[ -f $state/active ]]; then
-        rm -f -- "$state/active"
-        if [[ -r $runtime/lib/libhyprgrass.so ]]; then hyprctl plugin unload "$runtime/lib/libhyprgrass.so" >/dev/null 2>&1 || true; fi
-        hyprctl reload >/dev/null || true
-    fi
+    : >"$state/noctalia"
+    rm -f -- "$state/active"
+    if [[ -r $runtime/lib/libhyprgrass.so ]]; then hyprctl plugin unload "$runtime/lib/libhyprgrass.so" >/dev/null 2>&1 || true; fi
+    hyprctl reload >/dev/null || true
     launch_noctalia
 }
 
@@ -72,10 +71,12 @@ if [[ $mode == noctalia ]]; then
 fi
 
 qs_running && exit 0
-command -v noctalia >/dev/null
 "$root/bin/qs" --version >/dev/null
-session=$(loginctl show-seat seat0 --property=ActiveSession --value)
-if [[ -z $session || $(loginctl show-session "$session" --property=LockedHint --value) != no ]] || ! compositor_unlocked; then
+session=$(loginctl show-seat seat0 --property=ActiveSession --value 2>/dev/null || true)
+if [[ -n $session && $(loginctl show-session "$session" --property=LockedHint --value 2>/dev/null || echo no) != no ]]; then
+    complain 'Could not confirm that the Hyprland session is unlocked.'; exit 1
+fi
+if [[ -x $runtime/bin/tablet-m3-check-unlocked ]] && ! compositor_unlocked; then
     complain 'Could not confirm that the Hyprland session is unlocked.'; exit 1
 fi
 [[ -S ${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY:?Run this in the Hyprland session} ]] || exit 1
@@ -87,34 +88,47 @@ fi
 rollback() {
     if qs_running; then [[ $(qs_call shell quit) == true ]] || return; fi
     wait_until notification_free || true
-    restore_noctalia || true
+    if command -v noctalia >/dev/null 2>&1; then
+        restore_noctalia || true
+    fi
 }
 trap 'if [[ $? != 0 ]]; then rollback; fi' EXIT
+was_noctalia=false
+if [[ -f $state/noctalia ]] || ! not_running noctalia; then
+    was_noctalia=true
+fi
 pkill -TERM -x -u "$UID" noctalia || true
 wait_until not_running noctalia || { complain 'Noctalia did not stop.'; exit 1; }
 wait_until notification_free || { complain 'The notification service is still owned.'; exit 1; }
 pkill -TERM -x -u "$UID" floatkb || true
 pkill -TERM -u "$UID" -f "^bash $old_rotation\$" || true
 pkill -TERM -u "$UID" -f '^monitor-sensor --accel$' || true
+rm -f -- "$state/noctalia"
 : >"$state/active"
 cur_transform=$(hyprctl -j monitors all 2>/dev/null | jq -r '.[] | select(.name == "DSI-1") | .transform' | head -n1 || true)
 if [[ $cur_transform =~ ^[0-3]$ ]]; then
     printf '%s\n' "$cur_transform" >"$state/transform"
 fi
+need_reload=$was_noctalia
 if [[ -r $runtime/lib/libhyprgrass.so ]]; then
     for legacy in "$config/hypr/plugins/tablet-swipes.so" "$config/hypr/noctalia-touch/tablet-swipes.so"; do
         [[ -r $legacy ]] && hyprctl plugin unload "$legacy" >/dev/null 2>&1 || true
     done
-    hyprctl plugin load "$runtime/lib/libhyprgrass.so" >"$state/hyprgrass.log" 2>&1
+    if ! hyprctl plugin list 2>/dev/null | grep -qi hyprgrass; then
+        hyprctl plugin load "$runtime/lib/libhyprgrass.so" >"$state/hyprgrass.log" 2>&1 || true
+        need_reload=true
+    fi
 fi
-hyprctl reload config-only >"$state/hyprland.log" 2>&1
+if [[ $need_reload == true ]]; then
+    hyprctl reload config-only >"$state/hyprland.log" 2>&1
+    errors=$(hyprctl configerrors)
+    if [[ -n ${errors//[[:space:]]/} ]]; then
+        printf '%s\n' "$errors" >>"$state/hyprland.log"
+        complain "Hyprland rejected the Tablet M3 integration. See $state/hyprland.log."
+        exit 1
+    fi
+fi
 "$root/bin/tablet-m3-control" sync-touch DSI-1 >/dev/null 2>&1 || true
-errors=$(hyprctl configerrors)
-if [[ -n ${errors//[[:space:]]/} ]]; then
-    printf '%s\n' "$errors" >>"$state/hyprland.log"
-    complain "Hyprland rejected the Tablet M3 integration. See $state/hyprland.log."
-    exit 1
-fi
 configure_fcitx
 if ! TABLET_M3_MODE_START=1 "$root/bin/qs" -c tablet-m3 -n -d 9>&- >"$state/tablet-m3.log" 2>&1 || ! wait_until qs_running || ! wait_until notification_from quickshell; then
     rollback

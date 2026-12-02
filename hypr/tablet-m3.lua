@@ -1,13 +1,17 @@
-local config = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+local home = os.getenv("HOME")
+local config = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
+local data = os.getenv("XDG_DATA_HOME") or (home .. "/.local/share")
 local root = config .. "/quickshell/tablet-m3"
 local runtime = os.getenv("XDG_RUNTIME_DIR")
 local function quote(value) return "'" .. value:gsub("'", "'\\''") .. "'" end
 local qs = quote(root .. "/bin/qs") .. " ipc -c tablet-m3 call "
-local state = runtime .. "/tablet-m3/active"
+local noctalia_flag = runtime .. "/tablet-m3/noctalia"
 local function m3_active()
-    local file = io.open(state, "r")
-    if not file then return false end
-    file:close()
+    local file = io.open(noctalia_flag, "r")
+    if file then
+        file:close()
+        return false
+    end
     return true
 end
 
@@ -15,6 +19,20 @@ end
 hl.unbind("SUPER + SHIFT + M")
 hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd(quote(root .. "/bin/tablet-m3-mode") .. " toggle"))
 if not m3_active() then return end
+
+-- Native Wayland defaults for touch-friendly apps (carried over from tablet.lua)
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+hl.env("GDK_BACKEND", "wayland,x11")
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+hl.env("MOZ_ENABLE_WAYLAND", "1")
+
+-- Auto-boot into Tablet M3 Quickshell along with core tablet background services
+hl.on("hyprland.start", function()
+    hl.exec_cmd("kwalletd6")
+    hl.exec_cmd(config .. "/hypr/scripts/autobrightness.sh")
+    hl.exec_cmd(home .. "/.local/bin/power-policy")
+    hl.exec_cmd(quote(root .. "/bin/tablet-m3-mode") .. " tablet-m3")
+end)
 
 local saved_transform = 1
 do
@@ -44,12 +62,19 @@ hl.config({
         force_default_wallpaper = 0,
         background_color = "0x121318",
     },
+    ecosystem = {
+        no_update_news = true,
+        no_donation_nag = true,
+    },
     gestures = {workspace_swipe_touch = false},
     input = {
         touchdevice = {enabled = true, output = "DSI-1", transform = saved_transform},
         tablet = {output = "DSI-1", transform = saved_transform},
     },
-    cursor = {hide_on_touch = true},
+    cursor = {
+        no_hardware_cursors = 1,
+        hide_on_touch = true,
+    },
 })
 hl.exec_cmd(quote(root .. "/bin/tablet-m3-control") .. " rotate DSI-1 " .. tostring(saved_transform))
 hl.curve("tabletM3Enter", { type = "bezier", points = {{0.05, 0.7}, {0.1, 1.0}} })
