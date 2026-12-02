@@ -329,6 +329,7 @@ case ${1:-} in
         case ${2:-} in
             suspend) systemctl suspend ;;
             reboot) systemctl reboot ;;
+            fastboot) systemctl reboot --reboot-argument=bootloader ;;
             poweroff) systemctl poweroff ;;
             *) exit 2 ;;
         esac

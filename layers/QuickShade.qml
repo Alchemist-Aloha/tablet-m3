@@ -1428,6 +1428,15 @@ Layer {
                 }
                 M3Button {
                     Layout.fillWidth: true
+                    text: qsTr("Reboot to Fastboot")
+                    onClicked: {
+                        Haptics.heavy();
+                        powerMenu.close();
+                        Compositor.powerAction("fastboot");
+                    }
+                }
+                M3Button {
+                    Layout.fillWidth: true
                     filled: true
                     text: qsTr("Power off")
                     onClicked: {
