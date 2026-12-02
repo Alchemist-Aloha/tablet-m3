@@ -46,6 +46,10 @@ Singleton {
 
     function goHome() {
         ShellState.closePanels();
+        goHomeFromSwipe();
+    }
+
+    function goHomeFromSwipe() {
         if (onHome) return;
         if (Hyprland.usingLua)
             Hyprland.dispatch('hl.dsp.focus({workspace = "empty"})');

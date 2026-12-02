@@ -50,6 +50,20 @@ Singleton {
     property bool backRight: false
     property real backY: 0.5
 
+    // Shared AOSP Quickstep swipe-up Home / Multitask interactive zoom state
+    property bool appSwipeActive: false
+    property string appSwipePhase: "idle" // idle | dragging | overview_peek | settling_home | settling_recents | settling_cancel
+    property var appSwipeToplevel: null
+    property double lastAppSwipeMs: 0
+    readonly property alias appSwipeScale: appSwipeScaleSpring.value
+    readonly property alias appSwipeX: appSwipeXSpring.value
+    readonly property alias appSwipeY: appSwipeYSpring.value
+    readonly property alias appSwipeAlpha: appSwipeAlphaSpring.value
+    readonly property alias appSwipePeek: appSwipePeekSpring.value
+    readonly property alias appSwipeBackdrop: appSwipeBackdropSpring.value
+    readonly property bool appSwipeVisible: appSwipePhase !== "idle"
+    readonly property real homeRevealDepth: appSwipePhase === "settling_home" ? clamp(appSwipeAlpha * 0.9) : 0
+
     function clamp(progress) { return Math.max(0, Math.min(1, progress)); }
 
     function recordClipboard(text) {
@@ -101,10 +115,149 @@ Singleton {
 
     function closePanels() {
         endShade(0, false);
+        resetAppSwipe();
         recentsOpen = false;
         settingsOpen = false;
         settingsWindow = false;
         hideOsk();
+    }
+
+    function resetAppSwipe() {
+        appSwipeActive = false;
+        appSwipePhase = "idle";
+        appSwipeToplevel = null;
+        appSwipeWatchdog.stop();
+        appSwipeSettleTimer.stop();
+        appSwipeScaleSpring.snapTo(1);
+        appSwipeXSpring.snapTo(0);
+        appSwipeYSpring.snapTo(0);
+        appSwipeAlphaSpring.snapTo(0);
+        appSwipePeekSpring.snapTo(0);
+        appSwipeBackdropSpring.snapTo(0);
+    }
+
+    function beginAppSwipe(toplevel) {
+        if (locked) return;
+        endShade(0, false);
+        settingsOpen = false;
+        settingsWindow = false;
+        hideOsk();
+        appSwipeSettleTimer.stop();
+        appSwipeToplevel = toplevel || null;
+        appSwipeActive = true;
+        appSwipePhase = "dragging";
+        lastAppSwipeMs = Date.now();
+        appSwipeScaleSpring.snapTo(1);
+        appSwipeXSpring.snapTo(0);
+        appSwipeYSpring.snapTo(0);
+        appSwipeAlphaSpring.snapTo(1);
+        appSwipePeekSpring.snapTo(0);
+        appSwipeBackdropSpring.snapTo(1);
+        appSwipeWatchdog.restart();
+    }
+
+    function updateAppSwipe(dx, dy, screenH) {
+        if (!appSwipeActive) return;
+        lastAppSwipeMs = Date.now();
+        appSwipeWatchdog.restart();
+        const up = Math.max(0, -dy);
+        const h = Math.max(1, screenH || 714);
+        const p = up / (h * 0.52);
+        const effP = p <= 1.0 ? p : 1.0 + Theme.rubberBand(p - 1.0, 0.35, 0.55);
+        const scale = Math.max(0.44, 1.0 - 0.38 * effP);
+        const liftY = -Theme.rubberBand(up, h * 0.36, 0.78);
+        const shiftX = Theme.rubberBand(dx * 0.42, 160, 0.75);
+        appSwipeScaleSpring.snapTo(scale);
+        appSwipeYSpring.snapTo(liftY);
+        appSwipeXSpring.snapTo(shiftX);
+    }
+
+    function enterAppSwipeOverviewPeek() {
+        if (!appSwipeActive || appSwipePhase !== "dragging") return;
+        appSwipePhase = "overview_peek";
+        appSwipePeekSpring.animateTo(1, 0);
+    }
+
+    function leaveAppSwipeOverviewPeek() {
+        if (!appSwipeActive || appSwipePhase !== "overview_peek") return;
+        appSwipePhase = "dragging";
+        appSwipePeekSpring.animateTo(0, 0);
+    }
+
+    function settleAppSwipe(outcome, vx, vy, recentsTargetScale, recentsTargetY) {
+        if (appSwipePhase === "idle") return;
+        appSwipeActive = false;
+        appSwipeWatchdog.stop();
+        const vX = Number.isFinite(vx) ? vx : 0;
+        const vY = Number.isFinite(vy) ? vy : 0;
+
+        if (outcome === "home") {
+            appSwipePhase = "settling_home";
+            recentsOpen = false;
+            recentsSpring.snapTo(0);
+            appSwipePeekSpring.animateTo(0, 0);
+            appSwipeBackdropSpring.animateTo(0, 0);
+            appSwipeScaleSpring.stiffness = 540;
+            appSwipeScaleSpring.dampingRatio = 0.92;
+            appSwipeScaleSpring.animateTo(0.28, Math.max(-4.5, Math.min(-0.8, vY / 480)));
+            appSwipeYSpring.stiffness = 460;
+            appSwipeYSpring.dampingRatio = 0.94;
+            appSwipeYSpring.animateTo(Math.min(appSwipeY - 88, -140), Math.max(-1800, Math.min(-240, vY * 0.42)));
+            appSwipeXSpring.animateTo(0, Math.max(-600, Math.min(600, vX * 0.25)));
+            appSwipeAlphaSpring.stiffness = 520;
+            appSwipeAlphaSpring.dampingRatio = 1.0;
+            appSwipeAlphaSpring.animateTo(0, 0);
+            appSwipeSettleTimer.interval = 280;
+            appSwipeSettleTimer.restart();
+        } else if (outcome === "recents") {
+            appSwipePhase = "settling_recents";
+            const startRecents = Math.max(recentsSpring.value, appSwipePeekSpring.value);
+            recentsSpring.snapTo(startRecents);
+            recentsOpen = true;
+            recentsSpring.animateTo(1, 0);
+            appSwipePeekSpring.animateTo(1, 0);
+            appSwipeBackdropSpring.animateTo(1, 0);
+            appSwipeScaleSpring.stiffness = 540;
+            appSwipeScaleSpring.dampingRatio = 0.84;
+            appSwipeScaleSpring.animateTo(recentsTargetScale || 0.62, Math.max(-2.5, Math.min(2.5, vY / 900)));
+            appSwipeYSpring.stiffness = 520;
+            appSwipeYSpring.dampingRatio = 0.84;
+            appSwipeYSpring.animateTo(recentsTargetY || 12, Math.max(-900, Math.min(900, vY * 0.22)));
+            appSwipeXSpring.animateTo(0, Math.max(-600, Math.min(600, vX * 0.25)));
+            appSwipeAlphaSpring.animateTo(1, 0);
+            appSwipeSettleTimer.interval = 240;
+            appSwipeSettleTimer.restart();
+        } else {
+            appSwipePhase = "settling_cancel";
+            appSwipePeekSpring.animateTo(0, 0);
+            appSwipeBackdropSpring.animateTo(1, 0);
+            appSwipeScaleSpring.stiffness = 620;
+            appSwipeScaleSpring.dampingRatio = 0.86;
+            appSwipeScaleSpring.animateTo(1, Math.max(-2.0, Math.min(3.5, vY / 650)));
+            appSwipeYSpring.stiffness = 600;
+            appSwipeYSpring.dampingRatio = 0.86;
+            appSwipeYSpring.animateTo(0, Math.max(-600, Math.min(1200, vY * 0.35)));
+            appSwipeXSpring.animateTo(0, 0);
+            appSwipeAlphaSpring.animateTo(1, 0);
+            appSwipeSettleTimer.interval = 240;
+            appSwipeSettleTimer.restart();
+        }
+    }
+
+    Timer {
+        id: appSwipeWatchdog
+        interval: 3000
+        onTriggered: {
+            if (root.appSwipeActive && Date.now() - root.lastAppSwipeMs >= 2800) {
+                root.settleAppSwipe("cancel", 0, 0, 0.62, 12);
+            }
+        }
+    }
+
+    Timer {
+        id: appSwipeSettleTimer
+        interval: 260
+        onTriggered: root.resetAppSwipe()
     }
 
     function beginShade() {
@@ -236,6 +389,7 @@ Singleton {
     onSettingsOpenChanged: settingsSpring.animateTo(settingsOpen && !settingsWindow && !locked ? 1 : 0, 0)
     onLockedChanged: if (locked) {
         closePanels();
+        resetAppSwipe();
         shadeSpring.snapTo(0);
         shadeOvershootSpring.snapTo(0);
         recentsSpring.snapTo(0);
@@ -285,6 +439,62 @@ Singleton {
         dampingRatio: 0.86
         minValue: 0
         maxValue: 1.04
+    }
+    AndroidSpring {
+        id: appSwipeScaleSpring
+        value: 1
+        target: 1
+        stiffness: 560
+        dampingRatio: 0.86
+        minValue: 0.20
+        maxValue: 1.06
+        epsilon: 0.004
+        velocityEpsilon: 0.03
+        onFinished: {
+            if (root.appSwipePhase === "settling_cancel" || root.appSwipePhase === "settling_recents")
+                root.resetAppSwipe();
+        }
+    }
+    AndroidSpring {
+        id: appSwipeXSpring
+        stiffness: 520
+        dampingRatio: 0.86
+        epsilon: 0.5
+        velocityEpsilon: 4
+    }
+    AndroidSpring {
+        id: appSwipeYSpring
+        stiffness: 520
+        dampingRatio: 0.86
+        epsilon: 0.5
+        velocityEpsilon: 4
+    }
+    AndroidSpring {
+        id: appSwipeAlphaSpring
+        stiffness: 520
+        dampingRatio: 1.0
+        minValue: 0
+        maxValue: 1
+        epsilon: 0.01
+        velocityEpsilon: 0.05
+        onFinished: {
+            if (root.appSwipePhase === "settling_home")
+                root.resetAppSwipe();
+        }
+    }
+    AndroidSpring {
+        id: appSwipePeekSpring
+        stiffness: 480
+        dampingRatio: 0.84
+        minValue: 0
+        maxValue: 1.04
+    }
+    AndroidSpring {
+        id: appSwipeBackdropSpring
+        stiffness: 680
+        dampingRatio: 1.0
+        minValue: 0
+        maxValue: 1
     }
 
     FileView {

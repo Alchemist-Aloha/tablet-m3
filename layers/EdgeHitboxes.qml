@@ -9,16 +9,16 @@ import "../singletons"
 Scope {
     id: edges
 
-    readonly property int gestureStrip: 20
+    readonly property int gestureStrip: hasKeyboard ? 20 : 34
     readonly property int navInset: 20
     readonly property int statusInset: 27
     readonly property int statusLeftInset: 96
-    readonly property real flickSpeed: 580
+    readonly property real flickSpeed: 420
     readonly property real navDistance: 44
     readonly property bool hasPanel: ShellState.settingsOpen || ShellState.recentsOpen
         || ShellState.shadeProgress > 0.002
     readonly property bool hasKeyboard: ShellState.oskRequested || ShellState.oskProgress > 0.002
-    readonly property int recentsHoldMs: 170
+    readonly property int recentsHoldMs: 135
 
     function canOpenRecents(route) {
         return !ShellState.recentsOpen && (route === "home" || route === "apps" || route === "keyboard");
@@ -226,10 +226,11 @@ Scope {
     }
 
     // Compact Bottom Pull-Up Gesture Indicator (sits on WlrLayer.Overlay above apps & keyboard)
+    // Visual pill stays compact (20px), while active touch mask expands to 34px when keyboard is closed.
     Layer {
         id: navigation
         visible: !ShellState.locked
-        implicitHeight: edges.navInset
+        implicitHeight: 34
         anchors { bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
@@ -254,17 +255,17 @@ Scope {
             Item {
                 id: navTarget
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
-                width: 156
-                height: edges.navInset
+                width: 180
+                height: edges.gestureStrip
                 property bool keyboardAction: false
 
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Home")
-                Accessible.description: qsTr("Tap for Home, swipe up and hold for recent apps, swipe left or right to switch windows.")
+                Accessible.description: qsTr("Tap for Home, swipe up fast for Home, swipe up slowly or hold for recent apps, swipe left or right to switch windows.")
                 Accessible.onPressAction: edges.homePressed()
 
                 Rectangle {
-                    anchors.centerIn: parent
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 6 }
                     width: 128
                     height: 8
                     radius: 4
@@ -282,7 +283,7 @@ Scope {
 
                 TapHandler {
                     id: navTap
-                    dragThreshold: 10
+                    dragThreshold: 8
                     onPressedChanged: {
                         if (pressed)
                             navTarget.keyboardAction = false;
@@ -306,14 +307,16 @@ Scope {
             DragHandler {
                 id: navDrag
                 target: null
-                dragThreshold: 10
+                dragThreshold: 6
                 grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesCancellation
                 enabled: active || route.length > 0 || (!shadeDrag.inFlight && !ShellState.shadeDragging)
 
                 property string route: ""
                 property bool consumed: false
+                property bool appSwipeStarted: false
                 property real startSceneX: 0
                 property real startSceneY: 0
+                property real prevDx: 0
                 property real prevDy: 0
                 property double prevSampleMs: 0
                 property real shadeOrigin: 1
@@ -322,20 +325,38 @@ Scope {
                 property real horizDistance: 0
                 property real restDistance: 0
                 property double restSince: 0
+                property real sampledVx: 0
                 property real sampledVelocity: 0
+                property real sampledSpeed: 0
                 property double sampledAt: 0
+
+                function recentsCardMetrics() {
+                    const sw = Math.max(1, navigation.screen?.width ?? 1140);
+                    const sh = Math.max(1, (navigation.screen?.height ?? 714) - edges.statusInset);
+                    const cardW = Math.min(620, sw * 0.72);
+                    const targetScale = Math.max(0.45, Math.min(0.75, cardW / sw));
+                    // Recents card center sits slightly below screen center due to 52px top toolbar
+                    const targetY = Math.round(sh * 0.025);
+                    return { scale: targetScale, y: targetY };
+                }
 
                 function sampleMovement(dx, dy) {
                     const now = Date.now();
                     const dt = now - prevSampleMs;
                     if (dt >= 4 && dt <= 120) {
+                        const instVx = ((dx - prevDx) * 1000) / dt;
                         const instVy = ((dy - prevDy) * 1000) / dt;
-                        sampledVelocity = sampledVelocity === 0 ? instVy : (sampledVelocity * 0.40 + instVy * 0.60);
+                        sampledVx = sampledVx === 0 ? instVx : (sampledVx * 0.42 + instVx * 0.58);
+                        sampledVelocity = sampledVelocity === 0 ? instVy : (sampledVelocity * 0.42 + instVy * 0.58);
+                        sampledSpeed = Math.hypot(sampledVx, sampledVelocity);
                         sampledAt = now;
-                    } else if (Math.abs(centroid.velocity.y) > 0.1) {
+                    } else if (Math.abs(centroid.velocity.y) > 0.1 || Math.abs(centroid.velocity.x) > 0.1) {
+                        sampledVx = centroid.velocity.x;
                         sampledVelocity = centroid.velocity.y;
+                        sampledSpeed = Math.hypot(sampledVx, sampledVelocity);
                         sampledAt = now;
                     }
+                    prevDx = dx;
                     prevDy = dy;
                     prevSampleMs = now;
                     updateDistance(dx, dy);
@@ -350,12 +371,47 @@ Scope {
                         return;
                     }
 
-                    if (route === "apps" || route === "home") {
-                        if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.4 && distance < 32) {
+                    if ((route === "apps" || route === "home") && !appSwipeStarted) {
+                        if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy) * 1.4 && distance < 32) {
                             recentHold.stop();
                             route = "quickswitch";
                             return;
                         }
+                    }
+
+                    // Shared AOSP finger-drag zoom gesture for Home & Multitask when leaving an app
+                    if (route === "apps") {
+                        if (!appSwipeStarted && distance >= 6) {
+                            appSwipeStarted = true;
+                            ShellState.beginAppSwipe(ToplevelManager.activeToplevel);
+                        }
+                        if (appSwipeStarted) {
+                            const sh = Math.max(1, (navigation.screen?.height ?? 714) - edges.statusInset);
+                            ShellState.updateAppSwipe(dx, dy, sh);
+
+                            // AOSP MotionPauseDetector: slow drag (<240 px/s) or pause past 52dp
+                            // transitions smoothly into Multitask peek; fast drag resets timer.
+                            if (distance >= 52) {
+                                if (ShellState.appSwipePhase === "dragging") {
+                                    if (sampledSpeed < 240) {
+                                        if (!recentHold.running) {
+                                            restDistance = distance;
+                                            restSince = Date.now();
+                                            recentHold.restart();
+                                        }
+                                    } else {
+                                        // Moving fast: disallow pause while flinging upward
+                                        recentHold.stop();
+                                    }
+                                }
+                            } else {
+                                recentHold.stop();
+                                if (ShellState.appSwipePhase === "overview_peek" && distance < 30) {
+                                    ShellState.leaveAppSwipeOverviewPeek();
+                                }
+                            }
+                        }
+                        return;
                     }
 
                     if (edges.canOpenRecents(route)) {
@@ -373,12 +429,15 @@ Scope {
                     if (!route.length) return;
                     const completed = !cancelled && !ShellState.locked;
                     const velocity = edges.releaseVelocity(sampledVelocity, sampledAt);
+                    const vx = edges.releaseVelocity(sampledVx, sampledAt);
                     const reachedHold = edges.canOpenRecents(route) && recentHold.running
                         && Date.now() - restSince >= edges.recentsHoldMs;
                     const destination = route;
                     const finalDx = horizDistance;
+                    const wasAppSwipe = appSwipeStarted;
                     recentHold.stop();
                     route = "";
+                    appSwipeStarted = false;
                     if (!shadeDrag.inFlight) staleDragGuard.stop();
                     Qt.callLater(() => { if (!route.length) consumed = false; });
 
@@ -396,6 +455,50 @@ Scope {
                         return;
                     }
 
+                    if (destination === "apps") {
+                        if (!wasAppSwipe) {
+                            if (completed && (distance >= edges.navDistance
+                                || (distance >= 20 && velocity < -edges.flickSpeed))) {
+                                Haptics.uiTick();
+                                Compositor.goHome();
+                            }
+                            return;
+                        }
+                        const metrics = recentsCardMetrics();
+                        // Priority 1: cancelled, downward flick, or too short & not flicked -> cancel back to app
+                        if (!completed || velocity > 320 || (distance < 34 && velocity > -360)) {
+                            ShellState.settleAppSwipe("cancel", vx, velocity, metrics.scale, metrics.y);
+                            return;
+                        }
+                        // Priority 2: fast upward flick ALWAYS goes Home (even if slow-drag already peeked Multitask!)
+                        if (velocity < -edges.flickSpeed && distance >= 20) {
+                            Haptics.uiTick();
+                            Compositor.goHomeFromSwipe();
+                            ShellState.settleAppSwipe("home", vx, velocity, metrics.scale, metrics.y);
+                            return;
+                        }
+                        // Priority 3: already transitioned to Multitask peek via slow drag/pause -> settle into Multitask
+                        if (ShellState.appSwipePhase === "overview_peek") {
+                            ShellState.settleAppSwipe("recents", vx, velocity, metrics.scale, metrics.y);
+                            return;
+                        }
+                        // Priority 4: slow drag released past 72dp -> Multitask
+                        if (distance >= 72 && Math.abs(velocity) <= 180) {
+                            Haptics.uiTick();
+                            ShellState.settleAppSwipe("recents", vx, velocity, metrics.scale, metrics.y);
+                            return;
+                        }
+                        // Priority 5: medium upward drag -> Home
+                        if (distance >= edges.navDistance) {
+                            Haptics.uiTick();
+                            Compositor.goHomeFromSwipe();
+                            ShellState.settleAppSwipe("home", vx, velocity, metrics.scale, metrics.y);
+                            return;
+                        }
+                        ShellState.settleAppSwipe("cancel", vx, velocity, metrics.scale, metrics.y);
+                        return;
+                    }
+
                     if (completed && destination === "quickswitch") {
                         if (Math.abs(finalDx) >= 48) {
                             edges.switchAdjacentWindow(finalDx < 0 ? 1 : -1);
@@ -404,14 +507,14 @@ Scope {
                         Haptics.uiTick();
                         ShellState.showRecents();
                     } else if (completed && (distance >= edges.navDistance
-                        || (distance >= edges.gestureStrip && velocity < -edges.flickSpeed))) {
+                        || (distance >= 20 && velocity < -edges.flickSpeed))) {
                         Haptics.uiTick();
                         if (destination === "keyboard")
                             ShellState.hideOsk();
                         else if (destination === "panel")
                             ShellState.closePanels();
-                        else if (destination === "apps")
-                            Compositor.goHome();
+                        else if (destination === "home")
+                            ShellState.showRecents();
                     }
                 }
 
@@ -419,13 +522,17 @@ Scope {
                     if (active) {
                         if (ShellState.locked) return;
                         consumed = true;
+                        appSwipeStarted = false;
                         startSceneX = centroid.scenePressPosition.x;
                         startSceneY = centroid.scenePressPosition.y;
+                        prevDx = centroid.scenePosition.x - startSceneX;
                         prevDy = centroid.scenePosition.y - startSceneY;
                         prevSampleMs = Date.now();
                         distance = 0;
                         horizDistance = 0;
+                        sampledVx = 0;
                         sampledVelocity = 0;
+                        sampledSpeed = 0;
                         sampledAt = 0;
                         staleDragGuard.restart();
                         if (navTarget.keyboardAction) {
@@ -478,9 +585,17 @@ Scope {
 
             Timer {
                 id: recentHold
-                interval: edges.recentsHoldMs + 1
+                interval: edges.recentsHoldMs
                 onTriggered: {
-                    if (navDrag.active && edges.canOpenRecents(navDrag.route) && !ShellState.locked) {
+                    if (!navDrag.active || ShellState.locked) return;
+                    if (navDrag.route === "apps" && navDrag.appSwipeStarted) {
+                        // Only transition into Multitask peek if still dragging slowly or paused
+                        const stillSlow = Date.now() - navDrag.sampledAt > 90 || navDrag.sampledSpeed < 240;
+                        if (stillSlow && navDrag.distance >= 52 && ShellState.appSwipePhase === "dragging") {
+                            Haptics.uiTick();
+                            ShellState.enterAppSwipeOverviewPeek();
+                        }
+                    } else if (edges.canOpenRecents(navDrag.route)) {
                         navDrag.route = "consumed";
                         Haptics.uiTick();
                         ShellState.showRecents();

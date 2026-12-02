@@ -240,7 +240,8 @@ Layer {
         readonly property real overlayDepth: Math.max(
             ShellState.clamp(ShellState.recentsProgress),
             ShellState.clamp(ShellState.shadeProgress),
-            ShellState.clamp(ShellState.settingsProgress) * 0.65
+            ShellState.clamp(ShellState.settingsProgress) * 0.65,
+            ShellState.homeRevealDepth
         )
 
         // Wallpaper backdrop

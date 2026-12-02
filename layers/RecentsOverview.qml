@@ -14,19 +14,44 @@ Layer {
 
     readonly property real progress: ShellState.clamp(ShellState.recentsProgress)
     readonly property real spatialProgress: ShellState.recentsProgress
-    // Surface is on WlrLayer.Top, which Hyprland already anchors flush below StatusBar (y=28).
+    readonly property real overviewVis: Math.max(progress, ShellState.clamp(ShellState.appSwipePeek))
+    readonly property real overviewSpatial: Math.max(spatialProgress, ShellState.appSwipePeek)
+    readonly property real dragZoomFactor: ShellState.appSwipeVisible ? ShellState.clamp((1 - ShellState.appSwipeScale) / 0.36) : 0
+    // Surface is on WlrLayer.Top, which Hyprland already anchors flush below StatusBar (y=27).
     readonly property real frameTop: 0
     readonly property real navBottom: 20
     property var splitAnchor: null
 
+    function localUrl(path): string {
+        if (!path || !path.startsWith("/")) return "";
+        return "file://" + path.split("/").map(encodeURIComponent).join("/");
+    }
+
+    function centerOnToplevel(target): void {
+        const windows = ToplevelManager.toplevels.values;
+        let index = 0;
+        if (target) {
+            for (let i = 0; i < windows.length; i++) {
+                if (windows[i] === target) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (windows.length > 0) {
+            cards.currentIndex = index;
+            cards.positionViewAtIndex(index, ListView.Center);
+        }
+    }
+
     anchors { top: true; right: true; bottom: true; left: true }
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "tablet-m3-recents"
-    WlrLayershell.keyboardFocus: visible && ShellState.recentsOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-    visible: !ShellState.locked && progress > 0.002
+    WlrLayershell.keyboardFocus: visible && ShellState.recentsOpen && !ShellState.appSwipeActive ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    visible: !ShellState.locked && (progress > 0.002 || ShellState.appSwipeVisible)
     mask: Region {
         y: overview.frameTop
-        width: ShellState.recentsOpen ? canvas.width : 0
+        width: ShellState.recentsOpen && !ShellState.appSwipeActive ? canvas.width : 0
         height: Math.max(0, canvas.height - overview.frameTop - overview.navBottom)
     }
 
@@ -40,27 +65,22 @@ Layer {
         ShellState.closePanels();
     }
 
+    Connections {
+        target: ShellState
+        function onAppSwipeVisibleChanged() {
+            if (ShellState.appSwipeVisible) {
+                overview.centerOnToplevel(ShellState.appSwipeToplevel || ToplevelManager.activeToplevel);
+            }
+        }
+    }
+
     onVisibleChanged: {
         if (!visible) {
             splitAnchor = null;
             return;
         }
         splitAnchor = null;
-        const windows = ToplevelManager.toplevels.values;
-        const active = ToplevelManager.activeToplevel;
-        let index = 0;
-        if (active) {
-            for (let i = 0; i < windows.length; i++) {
-                if (windows[i] === active) {
-                    index = i;
-                    break;
-                }
-            }
-        }
-        if (windows.length > 0) {
-            cards.currentIndex = index;
-            cards.positionViewAtIndex(index, ListView.Center);
-        }
+        centerOnToplevel(ShellState.appSwipeToplevel || ToplevelManager.activeToplevel);
     }
 
     FocusScope {
@@ -68,7 +88,7 @@ Layer {
         anchors.fill: parent
 
         Shortcut {
-            enabled: overview.visible && ShellState.recentsOpen
+            enabled: overview.visible && ShellState.recentsOpen && !ShellState.appSwipeActive
             sequence: "Escape"
             onActivated: {
                 if (overview.splitAnchor) overview.splitAnchor = null;
@@ -76,10 +96,43 @@ Layer {
             }
         }
 
+        // Wallpaper backdrop during interactive app swipe-up zoom (covers static full-screen app
+        // underneath and fades out during settling_home to reveal real DesktopHome zooming in)
+        Item {
+            id: swipeWallpaperLayer
+            anchors.fill: parent
+            visible: ShellState.appSwipeVisible && ShellState.appSwipeBackdrop > 0.005
+            opacity: ShellState.appSwipeBackdrop
+            clip: true
+
+            Image {
+                anchors.fill: parent
+                scale: 1.04 - 0.04 * overview.dragZoomFactor
+                source: "../components/HomeBackdrop.svg"
+                sourceSize.width: 1600
+                sourceSize.height: 1600
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: swipeCustomWallpaper.status !== Image.Ready
+            }
+            Image {
+                id: swipeCustomWallpaper
+                anchors.fill: parent
+                scale: 1.04 - 0.04 * overview.dragZoomFactor
+                source: ShellState.wallpaper.length ? overview.localUrl(ShellState.wallpaper) : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: status === Image.Ready
+            }
+        }
+
         Rectangle {
             anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: overview.frameTop }
-            color: Theme.scrimFor(0.78 * overview.progress)
-            TapHandler { onTapped: ShellState.closePanels() }
+            color: Theme.scrimFor(Math.max(0.78 * overview.overviewVis, 0.42 * overview.dragZoomFactor * ShellState.appSwipeBackdrop))
+            TapHandler {
+                enabled: ShellState.recentsOpen && !ShellState.appSwipeActive
+                onTapped: ShellState.closePanels()
+            }
         }
 
         Item {
@@ -92,10 +145,11 @@ Layer {
                 topMargin: overview.frameTop
                 bottomMargin: overview.navBottom
             }
-            y: 36 * (1 - overview.spatialProgress)
-            scale: 0.92 + 0.08 * overview.spatialProgress
-            opacity: overview.progress
-            enabled: ShellState.recentsOpen && overview.progress > 0.7
+            y: 28 * (1 - overview.overviewSpatial)
+            scale: 0.90 + 0.10 * overview.overviewSpatial
+            opacity: overview.overviewVis
+            visible: overview.overviewVis > 0.005
+            enabled: ShellState.recentsOpen && !ShellState.appSwipeActive && overview.progress > 0.7
             onEnabledChanged: {
                 if (enabled) {
                     if (cards.count > 0)
@@ -250,7 +304,8 @@ Layer {
                     readonly property string iconName: entry ? entry.icon : modelData.appId
                     readonly property string windowTitle: modelData.title || appName || qsTr("Untitled window")
                     readonly property bool isSplitSelected: overview.splitAnchor === modelData
-                    readonly property bool inViewport: overview.visible && ShellState.recentsOpen && overview.progress > 0.15
+                    readonly property bool isSwipeGhost: ShellState.appSwipeVisible && ShellState.appSwipeToplevel === modelData
+                    readonly property bool inViewport: overview.visible && (ShellState.recentsOpen || ShellState.appSwipePeek > 0.05) && overview.overviewVis > 0.08
                         && x + width > cards.contentX - 40 && x < cards.contentX + cards.width + 40
                     readonly property real centerOffset: {
                         const viewCenter = cards.contentX + cards.width / 2;
@@ -313,7 +368,8 @@ Layer {
                         width: parent.width
                         height: cards.cardHeight
                         scale: 1.0 - 0.06 * card.centerOffset
-                        opacity: (1.0 - 0.22 * card.centerOffset) * Math.max(0.1, 1.0 - Math.max(0, -cardYSpring.value) / (height * 0.65))
+                        opacity: card.isSwipeGhost ? 0
+                            : (1.0 - 0.22 * card.centerOffset) * Math.max(0.1, 1.0 - Math.max(0, -cardYSpring.value) / (height * 0.65))
                         radius: 28
                         color: Theme.surfaceContainer
                         border.width: card.isSplitSelected ? 3 : (card.ListView.isCurrentItem ? 2 : 1)
@@ -589,6 +645,94 @@ Layer {
                     onClicked: {
                         Haptics.uiTick();
                         Compositor.goHome();
+                    }
+                }
+            }
+        }
+
+        // Live finger-tracked zooming app window (shared between Home swipe-up & Multitask peek)
+        Item {
+            id: liveAppCard
+            readonly property var activeTl: ShellState.appSwipeToplevel
+            readonly property var appEntry: activeTl ? DesktopEntries.byId(activeTl.appId) : null
+            readonly property string appName: appEntry ? appEntry.name : (activeTl ? (activeTl.title || activeTl.appId) : "")
+            readonly property string iconName: appEntry ? appEntry.icon : (activeTl ? activeTl.appId : "")
+            readonly property real cardRadius: Math.min(28, Math.max(0, (1 - ShellState.appSwipeScale) * 95))
+
+            visible: ShellState.appSwipeVisible && !!activeTl && ShellState.appSwipeAlpha > 0.005
+            width: canvas.width
+            height: canvas.height
+            x: Math.round(ShellState.appSwipeX)
+            y: Math.round(ShellState.appSwipeY)
+            scale: ShellState.appSwipeScale
+            transformOrigin: Item.Center
+            opacity: ShellState.appSwipeAlpha
+
+            // Subtle elevation halo as window lifts off screen edges
+            Rectangle {
+                anchors { fill: parent; margins: -6 }
+                visible: liveAppCard.cardRadius > 2
+                radius: liveAppCard.cardRadius + 6
+                color: Theme.scrimFor(0.32 * Math.min(1, liveAppCard.cardRadius / 24))
+            }
+
+            Rectangle {
+                id: liveCardFrame
+                anchors.fill: parent
+                radius: liveAppCard.cardRadius
+                color: Theme.surfaceContainer
+                border.width: liveAppCard.cardRadius > 2 ? 2 : 0
+                border.color: ShellState.appSwipePeek > 0.45 ? Theme.primary : Theme.outlineVariant
+                clip: true
+
+                Item {
+                    id: livePreviewBox
+                    anchors { fill: parent; margins: liveAppCard.cardRadius > 2 ? 2 : 0 }
+                    clip: true
+
+                    Loader {
+                        id: livePreviewLoader
+                        anchors.centerIn: parent
+                        active: liveAppCard.visible && !!liveAppCard.activeTl
+                        sourceComponent: ScreencopyView {
+                            captureSource: liveAppCard.activeTl
+                            live: true
+                            paintCursor: false
+                            constraintSize: Qt.size(livePreviewBox.width, livePreviewBox.height)
+                        }
+                    }
+                }
+
+                // Subtle app badge pill peeking at top of zoomed card when entering Multitask
+                Rectangle {
+                    visible: ShellState.appSwipePeek > 0.15 && liveAppCard.appName.length > 0
+                    opacity: ShellState.clamp((ShellState.appSwipePeek - 0.15) * 1.4)
+                    anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 14 }
+                    width: Math.min(parent.width - 48, badgeRow.implicitWidth + 28)
+                    height: 40
+                    radius: 20
+                    color: Qt.rgba(Theme.surfaceContainerHigh.r, Theme.surfaceContainerHigh.g, Theme.surfaceContainerHigh.b, 0.92)
+                    border.width: 1
+                    border.color: Theme.outlineVariant
+
+                    Row {
+                        id: badgeRow
+                        anchors.centerIn: parent
+                        spacing: 10
+
+                        IconImage {
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 22
+                            source: liveAppCard.iconName.startsWith("/") ? overview.localUrl(liveAppCard.iconName)
+                                  : Quickshell.iconPath(liveAppCard.iconName, true) || Qt.resolvedUrl("../components/GenericApp.svg")
+                        }
+                        M3Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: liveAppCard.appName
+                            font.pixelSize: 15
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
                     }
                 }
             }
