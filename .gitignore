@@ -1,0 +1,20 @@
+# Runtime & local state
+state.json
+*.log
+*.qslog
+*.lock
+
+# Compiled helper binaries & objects
+*.o
+*.so
+hypr/tablet-m3-haptics
+hypr/tablet-m3-check-unlocked
+hypr/libtabletm3focus.so
+
+# Editor & OS clutter
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

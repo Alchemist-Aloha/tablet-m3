@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+runtime=${XDG_DATA_HOME:-$HOME/.local/share}/tablet-m3/runtime/usr
+old_rotation=$config/hypr/scripts/autorotate.sh
+old_keyboard=$config/hypr/noctalia-touch/bin/floatkb
+state=${XDG_RUNTIME_DIR:?Run this in the Hyprland session}/tablet-m3
+mkdir -p -m 700 "$state"
+exec 9>"$state/switch.lock"
+flock -n 9 || exit 0
+
+qs_call() { "$root/bin/qs" ipc -p "$root" call "$@"; }
+qs_running() { [[ $(qs_call shell ping 2>/dev/null || true) == tablet-m3 ]]; }
+notification_owner() {
+    busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.Notifications 2>/dev/null | awk '{print $2}' || true
+}
+wait_until() {
+    local i
+    for ((i = 0; i < 32; ++i)); do
+        "$@" && return 0
+        sleep 0.15
+    done
+    return 1
+}
+not_running() { ! pgrep -x -u "$UID" -- "$1" >/dev/null; }
+notification_free() { [[ -z $(notification_owner) ]]; }
+notification_from() { [[ $(ps -p "$(notification_owner)" -o comm= 2>/dev/null) == "$1" ]]; }
+complain() { printf '%s\n' "$*" >&2; notify-send 'Tablet shell' "$*" 2>/dev/null || true; }
+compositor_unlocked() { timeout 2 "$runtime/bin/tablet-m3-check-unlocked"; }
+configure_fcitx() {
+    local pid
+    [[ -r $runtime/lib/fcitx5/libtabletm3focus.so ]] || return 0
+    pid=$(pgrep -n -x -u "$UID" fcitx5 || true)
+    if [[ -n $pid ]] && grep -zFq "FCITX_ADDON_DIRS=$runtime/lib/fcitx5:" "/proc/$pid/environ"; then return 0; fi
+    FCITX_ADDON_DIRS="$runtime/lib/fcitx5:${FCITX_ADDON_DIRS:-/usr/lib/fcitx5}" \
+    FCITX_DATA_DIRS="$runtime/share/fcitx5:${FCITX_DATA_DIRS:-/usr/local/share/fcitx5:/usr/share/fcitx5}" \
+        fcitx5 --replace -d 9>&- </dev/null >"$state/fcitx.log" 2>&1 || true
+}
+launch_noctalia() {
+    if not_running noctalia; then noctalia </dev/null >"$state/noctalia.log" 2>&1 9>&- & fi
+    if [[ -x $old_rotation ]] && ! pgrep -u "$UID" -f "^bash $old_rotation\$" >/dev/null; then
+        "$old_rotation" </dev/null >"$state/noctalia-rotation.log" 2>&1 9>&- &
+    fi
+    if [[ -x $old_keyboard ]] && not_running floatkb; then
+        "$old_keyboard" </dev/null >"$state/noctalia-keyboard.log" 2>&1 9>&- &
+    fi
+    wait_until notification_from noctalia
+}
+restore_noctalia() {
+    if [[ -f $state/active ]]; then
+        rm -f -- "$state/active"
+        if [[ -r $runtime/lib/libhyprgrass.so ]]; then hyprctl plugin unload "$runtime/lib/libhyprgrass.so" >/dev/null 2>&1 || true; fi
+        hyprctl reload >/dev/null || true
+    fi
+    launch_noctalia
+}
+
+case ${1:-toggle} in
+    toggle) if qs_running; then mode=noctalia; else mode=tablet-m3; fi ;;
+    tablet-m3|noctalia) mode=$1 ;;
+    *) echo 'Usage: tablet-m3-mode [tablet-m3|noctalia|toggle]' >&2; exit 2 ;;
+esac
+
+if [[ $mode == noctalia ]]; then
+    if qs_running; then
+        [[ $(qs_call shell quit) == true ]] || { complain 'Unlock the tablet before switching shells.'; exit 1; }
+        wait_until notification_free || { complain 'Tablet M3 did not release notifications.'; exit 1; }
+    fi
+    restore_noctalia
+    exit
+fi
+
+qs_running && exit 0
+command -v noctalia >/dev/null
+"$root/bin/qs" --version >/dev/null
+session=$(loginctl show-seat seat0 --property=ActiveSession --value)
+if [[ -z $session || $(loginctl show-session "$session" --property=LockedHint --value) != no ]] || ! compositor_unlocked; then
+    complain 'Could not confirm that the Hyprland session is unlocked.'; exit 1
+fi
+[[ -S ${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY:?Run this in the Hyprland session} ]] || exit 1
+notification_pid=$(notification_owner)
+if [[ -n $notification_pid && $(ps -p "$notification_pid" -o comm=) != noctalia ]]; then
+    complain 'Another process owns desktop notifications. It was left running.'; exit 1
+fi
+
+rollback() {
+    if qs_running; then [[ $(qs_call shell quit) == true ]] || return; fi
+    wait_until notification_free || true
+    restore_noctalia || true
+}
+trap 'if [[ $? != 0 ]]; then rollback; fi' EXIT
+pkill -TERM -x -u "$UID" noctalia || true
+wait_until not_running noctalia || { complain 'Noctalia did not stop.'; exit 1; }
+wait_until notification_free || { complain 'The notification service is still owned.'; exit 1; }
+pkill -TERM -x -u "$UID" floatkb || true
+pkill -TERM -u "$UID" -f "^bash $old_rotation\$" || true
+pkill -TERM -u "$UID" -f '^monitor-sensor --accel$' || true
+: >"$state/active"
+cur_transform=$(hyprctl -j monitors all 2>/dev/null | jq -r '.[] | select(.name == "DSI-1") | .transform' | head -n1 || true)
+if [[ $cur_transform =~ ^[0-3]$ ]]; then
+    printf '%s\n' "$cur_transform" >"$state/transform"
+fi
+if [[ -r $runtime/lib/libhyprgrass.so ]]; then
+    for legacy in "$config/hypr/plugins/tablet-swipes.so" "$config/hypr/noctalia-touch/tablet-swipes.so"; do
+        [[ -r $legacy ]] && hyprctl plugin unload "$legacy" >/dev/null 2>&1 || true
+    done
+    hyprctl plugin load "$runtime/lib/libhyprgrass.so" >"$state/hyprgrass.log" 2>&1
+fi
+hyprctl reload config-only >"$state/hyprland.log" 2>&1
+"$root/bin/tablet-m3-control" sync-touch DSI-1 >/dev/null 2>&1 || true
+errors=$(hyprctl configerrors)
+if [[ -n ${errors//[[:space:]]/} ]]; then
+    printf '%s\n' "$errors" >>"$state/hyprland.log"
+    complain "Hyprland rejected the Tablet M3 integration. See $state/hyprland.log."
+    exit 1
+fi
+configure_fcitx
+if ! TABLET_M3_MODE_START=1 "$root/bin/qs" -c tablet-m3 -n -d 9>&- >"$state/tablet-m3.log" 2>&1 || ! wait_until qs_running || ! wait_until notification_from quickshell; then
+    rollback
+    trap - EXIT
+    complain "Tablet M3 did not start. See $state/tablet-m3.log."
+    exit 1
+fi
+trap - EXIT

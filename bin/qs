@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -eu
+if [[ ${TABLET_M3_MODE_START:-0} != 1 && $# == 2 && $1 == -c && $2 == tablet-m3 ]]; then
+    exec "$(dirname "$(readlink -f -- "$0")")/tablet-m3-mode" tablet-m3
+fi
+runtime=${XDG_DATA_HOME:-$HOME/.local/share}/tablet-m3/runtime/usr
+if [[ -x $runtime/bin/quickshell ]]; then
+    export LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export QML_IMPORT_PATH="$runtime/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+    export PATH="$runtime/bin:$PATH"
+    exec "$runtime/bin/quickshell" "$@"
+fi
+if [[ -x /usr/bin/qs ]]; then exec /usr/bin/qs "$@"; fi
+exec /usr/bin/quickshell "$@"

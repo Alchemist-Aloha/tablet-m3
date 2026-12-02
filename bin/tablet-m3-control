@@ -1,0 +1,481 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+root_dir=$(cd -- "$script_dir/.." && pwd)
+night_shader="$root_dir/hypr/nightlight.frag"
+autobright_script="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts/autobrightness.sh"
+autobright_pause="${XDG_RUNTIME_DIR:-/tmp}/autobrightness-paused"
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/tablet-m3"
+mkdir -p -m 700 "$state_dir"
+
+read_decoration() {
+    local gaps blur
+    gaps=$(hyprctl -j getoption general:gaps_out | jq -er '(.css // .custom // .int) | tostring | match("[0-9]+") | .string | tonumber')
+    blur=$(hyprctl -j getoption decoration:blur:enabled | jq -er '(.int // .bool) | if . == 1 or . == true then "true" else "false" end')
+    printf '%s %s\n' "$gaps" "$blur"
+}
+
+sync_touch_for_output() {
+    local output=${1:-DSI-1}
+    [[ $output =~ ^[[:alnum:]_.-]+$ ]] || return 2
+    local actual touch_t touch_set touch_out
+    actual=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .transform' | head -n1)
+    [[ $actual =~ ^[0-7]$ ]] || return 0
+    printf '%s\n' "$actual" > "$state_dir/transform"
+
+    read -r touch_t touch_set < <(hyprctl -j getoption input:touchdevice:transform 2>/dev/null | jq -r '[(.int // -1), (.set // false)] | @tsv')
+    touch_out=$(hyprctl -j getoption input:touchdevice:output 2>/dev/null | jq -r '.str // ""')
+
+    if [[ $touch_t != "$actual" || $touch_set != "true" || $touch_out != "$output" ]]; then
+        hyprctl eval "hl.config({ input = { touchdevice = { enabled = true, output = '$output', transform = $actual }, tablet = { output = '$output', transform = $actual } } })" >/dev/null 2>&1 || true
+    fi
+    printf '%s\n' "$actual"
+}
+
+rotate_output() {
+    local output=$1 want=$2
+    [[ $output =~ ^[[:alnum:]_.-]+$ && $want =~ ^[0-3]$ ]] || return 2
+
+    exec 8>"$state_dir/rotate.lock"
+    flock 8
+
+    local info width height hz scale x y cur actual try
+    info=$(hyprctl -j monitors all 2>/dev/null | jq -cer --arg name "$output" '.[] | select(.name == $name)') || return 1
+    read -r width height hz scale x y cur < <(jq -r '[.width,.height,.refreshRate,.scale,.x,.y,.transform] | @tsv' <<< "$info")
+
+    if [[ $cur == "$want" ]]; then
+        sync_touch_for_output "$output"
+        return 0
+    fi
+
+    # Retry modeset if Hyprland was still settling a previous modeset, then
+    # ALWAYS force touchdevice/tablet transform to match the verified actual transform.
+    actual=$cur
+    for try in 1 2 3 4 5; do
+        hyprctl eval "hl.monitor({ output = '$output', mode = '${width}x${height}@${hz}', position = '${x}x${y}', scale = $scale, transform = $want })
+                      hl.config({ input = { touchdevice = { enabled = true, output = '$output', transform = $want }, tablet = { output = '$output', transform = $want } } })" >/dev/null 2>&1 || true
+        actual=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .transform' | head -n1)
+        [[ $actual == "$want" ]] && break
+        sleep 0.25
+    done
+
+    sync_touch_for_output "$output"
+}
+
+power_source() {
+    local port online count=0 unknown=false
+    shopt -s nullglob
+    for port in /sys/class/power_supply/ucsi-source-psy-*/online \
+                /sys/class/power_supply/qcom-battmgr-usb/online \
+                /sys/class/power_supply/qcom-battmgr-wls/online; do
+        ((count += 1))
+        if ! read -r online 2>/dev/null < "$port"; then
+            unknown=true
+            continue
+        fi
+        case "$online" in
+            1) echo charging; return ;;
+            0) ;;
+            *) unknown=true ;;
+        esac
+    done
+    if ((count > 0)) && [[ $unknown == false ]]; then
+        echo battery
+    else
+        echo unknown
+    fi
+}
+
+set_dpms() {
+    local state=$1 output=${2:-DSI-1}
+    [[ $output =~ ^[[:alnum:]_.-]+$ && ( $state == on || $state == off ) ]] || return 2
+    hyprctl eval "hl.dispatch(hl.dsp.dpms({ state = '$state', monitor = '$output' }))" >/dev/null 2>&1 || true
+}
+
+handle_power_button() {
+    local output=${1:-DSI-1}
+    exec 7>"$state_dir/power-button.lock"
+    flock -x 7
+
+    local now_ms last_resume=0 last_toggle=0 src dpms_on
+    now_ms=$(date +%s%3N)
+
+    # Ignore power-key release immediately after resuming from s2idle.
+    if read -r last_resume 2>/dev/null < "$state_dir/last-resume-ms" && [[ $last_resume =~ ^[0-9]+$ ]]; then
+        if (( now_ms - last_resume >= 0 && now_ms - last_resume < 1500 )); then
+            set_dpms on "$output"
+            return 0
+        fi
+    fi
+
+    # Debounce rapid duplicate key events (350ms).
+    if read -r last_toggle 2>/dev/null < "$state_dir/last-power-btn-ms" && [[ $last_toggle =~ ^[0-9]+$ ]]; then
+        if (( now_ms - last_toggle >= 0 && now_ms - last_toggle < 350 )); then
+            return 0
+        fi
+    fi
+    printf '%s\n' "$now_ms" > "$state_dir/last-power-btn-ms"
+
+    src=$(power_source)
+    dpms_on=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .dpmsStatus' | head -n1)
+
+    if [[ $src == battery ]]; then
+        # If screen was off, wake it cleanly.
+        if [[ $dpms_on == false ]]; then
+            set_dpms on "$output"
+            sync_touch_for_output "$output" >/dev/null 2>&1 || true
+            return 0
+        fi
+        # On battery, logind (HandlePowerKey=suspend -> s2idle) handles KEY_POWER press
+        # whenever handle-power-key is not inhibited. Wait briefly to avoid double-suspending;
+        # if logind did not begin sleep (e.g., inhibitor held or missed), trigger s2idle directly.
+        sleep 0.2
+        local sleep_ms=0 post_resume=0
+        read -r post_resume 2>/dev/null < "$state_dir/last-resume-ms" || post_resume=0
+        if [[ $post_resume =~ ^[0-9]+$ ]] && (( post_resume >= now_ms - 1500 )); then
+            set_dpms on "$output"
+            return 0
+        fi
+        read -r sleep_ms 2>/dev/null < "$state_dir/last-sleep-ms" || sleep_ms=0
+        if [[ ! $sleep_ms =~ ^[0-9]+$ ]] || (( sleep_ms < now_ms - 1500 )); then
+            timeout 5s systemctl suspend >/dev/null 2>&1 || true
+        fi
+        return 0
+    fi
+
+    # Charger connected (or unknown): toggle screen DPMS only, never suspend.
+    if [[ $dpms_on == true ]]; then
+        set_dpms off "$output"
+    else
+        set_dpms on "$output"
+        sync_touch_for_output "$output" >/dev/null 2>&1 || true
+    fi
+}
+
+case ${1:-} in
+    power-source)
+        power_source
+        ;;
+    dpms)
+        mode=${2:-toggle}
+        output=${3:-DSI-1}
+        case $mode in
+            on|off)
+                set_dpms "$mode" "$output"
+                [[ $mode == on ]] && sync_touch_for_output "$output" >/dev/null 2>&1 || true
+                ;;
+            toggle)
+                cur=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .dpmsStatus' | head -n1)
+                if [[ $cur == true ]]; then
+                    set_dpms off "$output"
+                else
+                    set_dpms on "$output"
+                    sync_touch_for_output "$output" >/dev/null 2>&1 || true
+                fi
+                ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    power-button)
+        handle_power_button "${2:-DSI-1}"
+        ;;
+    resume)
+        output=${2:-DSI-1}
+        set_dpms on "$output"
+        sleep 0.15
+        sync_touch_for_output "$output" >/dev/null 2>&1 || true
+        ;;
+    sync-touch)
+        sync_touch_for_output "${2:-DSI-1}"
+        ;;
+    rotate)
+        rotate_output "$2" "$3"
+        ;;
+    rotate-step)
+        output=${2:-DSI-1}
+        cur=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .transform' | head -n1)
+        [[ $cur =~ ^[0-3]$ ]] || cur=1
+        next=$(( (cur + 1) % 4 ))
+        rotate_output "$output" "$next"
+        ;;
+    palette)
+        path=$2 state=$3
+        [[ $path == /* && -f $path && -r $path ]] || { echo 'Choose a readable local image.' >&2; exit 1; }
+        mkdir -p "$state"
+        tmp=$(mktemp "$state/.colors.XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        matugen image "$path" --dry-run --source-color-index 0 -j hex > "$tmp"
+        jq -e '.colors | type == "object"' "$tmp" >/dev/null
+        mv -f -- "$tmp" "$state/colors.json"
+        ;;
+    radios)
+        export LC_ALL=C
+        printf '%s\n' "$(nmcli -t radio wifi 2>/dev/null || true)"
+        if bluetoothctl --timeout 2 show 2>/dev/null | grep -q 'Powered: yes'; then echo on; else echo off; fi
+        nmcli -t -e no -f IN-USE,SSID device wifi list --rescan no 2>/dev/null | awk 'sub(/^\*:/, "") { print; exit }' || true
+        ;;
+    wifi-list)
+        export LC_ALL=C
+        rescan=${2:-no}
+        [[ $rescan == yes || $rescan == no ]] || rescan=no
+        nmcli -t -e no -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan "$rescan" 2>/dev/null \
+            | awk -F: '
+                {
+                    inuse = ($1 == "*" ? "1" : "0")
+                    sig = $2 + 0
+                    sec = $3
+                    ssid = ""
+                    for (i = 4; i <= NF; i++) ssid = (i == 4 ? $i : ssid ":" $i)
+                    if (ssid == "") next
+                    if (!(ssid in best) || inuse == "1" || sig > best[ssid]) {
+                        best[ssid] = (inuse == "1" ? 999 : sig)
+                        line[ssid] = inuse "\t" sig "\t" sec "\t" ssid
+                    }
+                }
+                END { for (s in line) print line[s] }
+            ' | sort -t$'\t' -k1,1nr -k2,2nr | head -n 16
+        ;;
+    wifi-connect)
+        ssid=$2
+        pass=${3:-}
+        if [[ -n $pass ]]; then
+            nmcli device wifi connect "$ssid" password "$pass"
+        else
+            nmcli connection up "$ssid" 2>/dev/null || nmcli device wifi connect "$ssid"
+        fi
+        ;;
+    wifi-disconnect)
+        dev=$(nmcli -t -f DEVICE,TYPE,STATE device status 2>/dev/null | awk -F: '$2 == "wifi" && $3 == "connected" { print $1; exit }')
+        [[ -n $dev ]] && nmcli device disconnect "$dev" || true
+        ;;
+    bt-list)
+        export LC_ALL=C
+        connected=$(bluetoothctl devices Connected 2>/dev/null | awk '/^Device / { print $2 }')
+        bluetoothctl devices 2>/dev/null | while read -r _ mac name; do
+            [[ -n ${mac:-} ]] || continue
+            is_conn=0
+            if grep -qxF "$mac" <<< "$connected"; then is_conn=1; fi
+            printf '%s\t%s\t%s\n' "$is_conn" "$mac" "${name:-$mac}"
+        done | sort -t$'\t' -k1,1nr -k3,3
+        ;;
+    bt-connect)
+        mac=$2
+        [[ $mac =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || exit 2
+        bluetoothctl connect "$mac"
+        ;;
+    bt-disconnect)
+        mac=$2
+        [[ $mac =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || exit 2
+        bluetoothctl disconnect "$mac"
+        ;;
+    bt-scan)
+        bluetoothctl --timeout 6 scan on >/dev/null 2>&1 || true
+        ;;
+    nightlight)
+        case ${2:-status} in
+            on)
+                hyprctl eval "hl.config({ decoration = { screen_shader = '$night_shader' } })" >/dev/null
+                echo on
+                ;;
+            off)
+                hyprctl eval "hl.config({ decoration = { screen_shader = '' } })" >/dev/null
+                echo off
+                ;;
+            status)
+                cur=$(hyprctl -j getoption decoration:screen_shader 2>/dev/null | jq -r '.str // ""')
+                if [[ -n $cur && $cur != "[[EMPTY]]" ]]; then echo on; else echo off; fi
+                ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    autobrightness)
+        case ${2:-status} in
+            toggle)
+                if [[ -x $autobright_script ]]; then
+                    "$autobright_script" --toggle >/dev/null 2>&1 || true
+                else
+                    if [[ -e $autobright_pause ]]; then rm -f "$autobright_pause"; else touch "$autobright_pause"; fi
+                fi
+                ;;
+            on) rm -f "$autobright_pause" ;;
+            off) touch "$autobright_pause" ;;
+            status) ;;
+            *) exit 2 ;;
+        esac
+        if [[ -e $autobright_pause ]]; then echo off; else echo on; fi
+        ;;
+    power-profile)
+        if [[ -n ${2:-} ]]; then
+            case $2 in
+                power-saver|balanced|performance) powerprofilesctl set "$2" ;;
+                *) exit 2 ;;
+            esac
+        fi
+        powerprofilesctl get 2>/dev/null || true
+        ;;
+    screenshot)
+        dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+        mkdir -p "$dir"
+        file="$dir/Screenshot_$(date +%Y%m%d_%H%M%S).png"
+        grim_bin="${XDG_DATA_HOME:-$HOME/.local/share}/tablet-m3/runtime/usr/bin/grim"
+        [[ -x $grim_bin ]] || grim_bin=$(command -v grim)
+        sleep 0.35
+        "$grim_bin" "$file"
+        notify-send -a "Screenshot" "Screenshot saved" "${file##*/}" 2>/dev/null || true
+        printf '%s\n' "$file"
+        ;;
+    power)
+        case ${2:-} in
+            suspend) systemctl suspend ;;
+            reboot) systemctl reboot ;;
+            poweroff) systemctl poweroff ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    split-pair)
+        addr_a=$2
+        addr_b=$3
+        [[ $addr_a =~ ^0x[0-9a-fA-F]+$ && $addr_b =~ ^0x[0-9a-fA-F]+$ ]] || exit 2
+        ws=$(hyprctl -j workspaces | jq -r 'map(.id) as $used | first(range(1;100) | select(. as $i | ($used | index($i)) == null))')
+        [[ -n $ws ]] || ws=9
+        float_a=$(hyprctl -j clients | jq -r --arg a "$addr_a" '.[] | select(.address == $a) | .floating' | head -n1)
+        float_b=$(hyprctl -j clients | jq -r --arg a "$addr_b" '.[] | select(.address == $a) | .floating' | head -n1)
+        lua="hl.dispatch(hl.dsp.focus({ window = 'address:$addr_a' })); "
+        [[ $float_a == true ]] && lua+="hl.dispatch(hl.dsp.window.float({ action = 'toggle' })); "
+        lua+="hl.dispatch(hl.dsp.window.move({ workspace = '$ws', silent = true })); "
+        lua+="hl.dispatch(hl.dsp.focus({ window = 'address:$addr_b' })); "
+        [[ $float_b == true ]] && lua+="hl.dispatch(hl.dsp.window.float({ action = 'toggle' })); "
+        lua+="hl.dispatch(hl.dsp.window.move({ workspace = '$ws', silent = true })); "
+        lua+="hl.dispatch(hl.dsp.focus({ workspace = '$ws' })); "
+        lua+="hl.dispatch(hl.dsp.focus({ window = 'address:$addr_a' }))"
+        hyprctl eval "$lua" >/dev/null 2>&1 || true
+        ;;
+    toggle-float)
+        addr=$2
+        [[ $addr =~ ^0x[0-9a-fA-F]+$ ]] || exit 2
+        hyprctl eval "hl.dispatch(hl.dsp.focus({ window = 'address:$addr' })); hl.dispatch(hl.dsp.window.float({ action = 'toggle' }))" >/dev/null 2>&1 || true
+        ;;
+    focus-window)
+        addr=$2
+        [[ $addr =~ ^0x[0-9a-fA-F]+$ ]] || exit 2
+        ws=$(hyprctl -j activeworkspace 2>/dev/null | jq -r '.name // ""')
+        [[ -n $ws && $ws != special:* ]] || ws="empty"
+        hyprctl eval "hl.dispatch(hl.dsp.window.move({ window = 'address:$addr', workspace = '$ws' })); hl.dispatch(hl.dsp.focus({ window = 'address:$addr' }))" >/dev/null 2>&1 || true
+        ;;
+    im-toggle)
+        command -v fcitx5-remote >/dev/null && fcitx5-remote -t || true
+        ;;
+    run-terminal)
+        title=${2:-}
+        workdir=${3:-}
+        shift 3
+        [[ ${1:-} == -- ]] && shift
+        cmd=()
+        for arg in "$@"; do
+            case "$arg" in
+                %f|%F|%u|%U|%d|%D|%n|%N|%i|%c|%k|%v|%m) continue ;;
+                *) cmd+=("${arg//%%/%}") ;;
+            esac
+        done
+        ((${#cmd[@]} > 0)) || exit 2
+        if [[ -n $workdir && -d $workdir ]]; then
+            cd -- "$workdir"
+        elif [[ -d ${HOME:-} ]]; then
+            cd -- "$HOME"
+        fi
+        run_in_term() {
+            local term=$1; shift
+            local base=${term##*/}
+            case "$base" in
+                xdg-terminal-exec) exec "$term" -- "$@" ;;
+                ghostty)
+                    if [[ -n $title ]]; then exec "$term" "--title=$title" -e "$@"; fi
+                    exec "$term" -e "$@"
+                    ;;
+                kitty)
+                    if [[ -n $title ]]; then exec "$term" --title "$title" -- "$@"; fi
+                    exec "$term" -- "$@"
+                    ;;
+                konsole)
+                    local kargs=(--separate --hide-menubar --hide-toolbars --hide-tabbar -p "ScrollBarPosition=2" -p "TerminalMargin=0")
+                    if [[ -n $title ]]; then kargs+=(-p "LocalTabTitleFormat=$title"); fi
+                    exec "$term" "${kargs[@]}" -e "$@"
+                    ;;
+                foot)
+                    if [[ -n $title ]]; then exec "$term" "--title=$title" -- "$@"; fi
+                    exec "$term" -- "$@"
+                    ;;
+                alacritty)
+                    if [[ -n $title ]]; then exec "$term" --title "$title" -e "$@"; fi
+                    exec "$term" -e "$@"
+                    ;;
+                wezterm) exec "$term" start -- "$@" ;;
+                xterm|uxterm)
+                    if [[ -n $title ]]; then exec "$term" -T "$title" -e "$@"; fi
+                    exec "$term" -e "$@"
+                    ;;
+                *) exec "$term" -e "$@" ;;
+            esac
+        }
+        if [[ -n ${TERMINAL:-} ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
+            run_in_term "$(command -v "$TERMINAL")" "${cmd[@]}"
+        fi
+        for candidate in konsole foot ghostty kitty alacritty wezterm xterm uxterm; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                run_in_term "$(command -v "$candidate")" "${cmd[@]}"
+            fi
+        done
+        if command -v xdg-terminal-exec >/dev/null 2>&1; then
+            run_in_term "$(command -v xdg-terminal-exec)" "${cmd[@]}"
+        fi
+        printf 'No supported terminal emulator found.\n' >&2
+        exit 1
+        ;;
+    brightness)
+        percent=$2
+        [[ $percent =~ ^[1-9][0-9]?$|^100$ ]] || exit 2
+        session=$(loginctl show-seat seat0 --property=ActiveSession --value)
+        [[ -n $session ]] || exit 1
+        path=$(busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s "$session" | cut -d '"' -f 2)
+        for backlight in /sys/class/backlight/*; do
+            [[ -r $backlight/max_brightness ]] || continue
+            max=$(<"$backlight/max_brightness")
+            busctl call org.freedesktop.login1 "$path" org.freedesktop.login1.Session SetBrightness ssu \
+                backlight "${backlight##*/}" "$(( (max * percent + 99) / 100 ))"
+            exit
+        done
+        exit 1
+        ;;
+    scale)
+        output=$2 scale=$3
+        [[ $output =~ ^[[:alnum:]_.-]+$ && $scale =~ ^[1-4]([.][0-9]+)?$ ]] || exit 2
+        before=$(hyprctl -j monitors | jq -cer --arg name "$output" '.[] | select(.name == $name)')
+        read -r width height hz x y transform < <(jq -r '[.width,.height,.refreshRate,.x,.y,.transform] | @tsv' <<< "$before")
+        hyprctl eval "hl.monitor({output='$output', mode='${width}x${height}@${hz}', position='${x}x${y}', transform=$transform, scale=$scale})
+                      hl.config({ input = { touchdevice = { enabled = true, output = '$output', transform = $transform }, tablet = { output = '$output', transform = $transform } } })" >/dev/null
+        actual=$(hyprctl -j monitors | jq -er --arg name "$output" '.[] | select(.name == $name) | .scale')
+        awk -v want="$scale" -v got="$actual" 'BEGIN { exit !(got > want - 0.005 && got < want + 0.005) }' || {
+            printf 'Scale %s is not supported in this display mode (active scale: %s).\n' "$scale" "$actual" >&2
+            exit 1
+        }
+        sync_touch_for_output "$output" >/dev/null || true
+        ;;
+    refresh)
+        output=$2 hz=$3
+        [[ $output =~ ^[[:alnum:]_.-]+$ && $hz =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 2
+        before=$(hyprctl -j monitors | jq -cer --arg name "$output" '.[] | select(.name == $name)')
+        read -r width height scale x y transform < <(jq -r '[.width,.height,.scale,.x,.y,.transform] | @tsv' <<< "$before")
+        hyprctl eval "hl.monitor({output='$output', mode='${width}x${height}@${hz}', position='${x}x${y}', transform=$transform, scale=$scale})
+                      hl.config({ input = { touchdevice = { enabled = true, output = '$output', transform = $transform }, tablet = { output = '$output', transform = $transform } } })" >/dev/null
+        sync_touch_for_output "$output" >/dev/null || true
+        ;;
+    decoration)
+        gaps=$2 blur=$3
+        [[ $gaps =~ ^[0-9]+$ && $gaps -le 32 && ( $blur == true || $blur == false ) ]] || exit 2
+        hyprctl eval "hl.config({ general={gaps_out=$gaps,gaps_in=$((gaps / 2))}, decoration={blur={enabled=$blur}} })" >/dev/null
+        read_decoration
+        ;;
+    read-decoration) read_decoration ;;
+    *) printf 'Unknown tablet-m3 control: %s\n' "${1:-}" >&2; exit 2 ;;
+esac

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="1728" viewBox="0 0 1728 1728">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#171b35"/>
+      <stop offset=".64" stop-color="#35405b"/>
+      <stop offset="1" stop-color="#634c68"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".9" y2="1">
+      <stop stop-color="#727288"/>
+      <stop offset=".56" stop-color="#3c576a"/>
+      <stop offset="1" stop-color="#172d43"/>
+    </linearGradient>
+    <linearGradient id="slope" x2=".3" y2="1">
+      <stop stop-color="#57858b"/>
+      <stop offset=".6" stop-color="#36566d"/>
+      <stop offset="1" stop-color="#1e2c47"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="1" y2="1">
+      <stop stop-color="#60769a"/>
+      <stop offset=".54" stop-color="#334965"/>
+      <stop offset="1" stop-color="#24324f"/>
+    </linearGradient>
+    <linearGradient id="near" x2=".5" y2="1">
+      <stop stop-color="#425371"/>
+      <stop offset="1" stop-color="#19233a"/>
+    </linearGradient>
+    <linearGradient id="moon" x2=".3" y2="1">
+      <stop stop-color="#cdc6bd"/>
+      <stop offset="1" stop-color="#a497aa"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1728v1728H0z"/>
+  <circle cx="1240" cy="516" r="96" fill="url(#moon)"/>
+  <path fill="#52516c" d="M0 939c172 9 274-117 399-146 131-32 236 46 377 24 176-26 262-147 389-168 154-25 300 63 563 35v1044H0Z"/>
+  <path fill="url(#ridge)" d="M0 978c293 48 482 53 696-11 257-77 471-275 659-274 143 0 238 81 373 100v935H0Z"/>
+  <path fill="#82949e" opacity=".46" d="M546 1010c196-42 343-130 451-193 167-98 267-129 358-124-99 7-200 56-344 151-124 82-248 143-465 166Z"/>
+  <path fill="url(#slope)" d="M0 813c162-15 255 49 391 151 127 96 251 142 413 131 246-18 408-212 632-238 103-12 182 13 292 63v808H0Z"/>
+  <path fill="none" stroke="#96abb6" stroke-opacity=".27" stroke-width="3" d="M0 858c169-23 254 38 389 137 127 92 250 142 415 131 246-18 408-208 632-234 103-12 182 8 292 58M0 883c168-23 253 40 388 142 128 95 252 142 416 130 246-18 407-211 632-237 103-12 182 12 292 62M0 914c167-24 253 38 388 141 128 96 252 144 416 132 246-18 407-211 632-237 103-12 182 12 292 62"/>
+  <path fill="url(#fold)" d="M0 1057c241 101 378 225 627 231 264 6 410-113 628-186 215-72 352-28 473 52v574H0Z"/>
+  <path fill="none" stroke="#8c9bb5" stroke-opacity=".27" stroke-width="3" d="M0 1092c248 107 378 225 632 228 266 3 414-116 629-184 217-68 346-28 467 52M0 1135c253 110 375 224 632 227 267 3 412-115 629-181 216-65 345-27 467 53M0 1179c239 106 384 221 631 224 269 3 414-110 628-174 216-65 348-29 469 51"/>
+  <path fill="url(#near)" d="M0 1530c148-86 366-92 546-81 219 13 385 62 583-6 200-69 379-98 599-37v322H0Z"/>
+  <path fill="none" stroke="#7284a2" stroke-opacity=".32" stroke-width="3" d="M0 1557c148-86 366-92 546-81 219 13 385 62 583-6 200-69 379-98 599-37M0 1587c148-86 366-92 546-81 219 13 385 62 583-6 200-69 379-98 599-37"/>
+</svg>

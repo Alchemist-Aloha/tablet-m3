@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+control="$script_dir/tablet-m3-control"
+output=${1:-DSI-1}
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/tablet-m3"
+mkdir -p -m 700 "$state_dir"
+
+exec 9>"$state_dir/sleep-watch.lock"
+flock -n 9 || exit 0
+
+mon_pid=""
+cleanup() {
+    if [[ -n $mon_pid ]]; then
+        kill "$mon_pid" 2>/dev/null || true
+    fi
+    pkill -P $$ -x gdbus 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM HUP
+
+while true; do
+    coproc LOGIND_MON { exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null; }
+    mon_pid=$LOGIND_MON_PID
+
+    while IFS= read -r -u "${LOGIND_MON[0]}" line; do
+        case "$line" in
+            *"PrepareForSleep (true,"*)
+                date +%s%3N > "$state_dir/last-sleep-ms"
+                ;;
+            *"PrepareForSleep (false,"*)
+                date +%s%3N > "$state_dir/last-resume-ms"
+                "$control" resume "$output" >/dev/null 2>&1 || true
+                printf 'resumed\n'
+                ;;
+        esac
+    done
+
+    wait "$mon_pid" 2>/dev/null || true
+    mon_pid=""
+    sleep 1
+done

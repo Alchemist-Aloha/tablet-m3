@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+control="$script_dir/tablet-m3-control"
+output=${1:-DSI-1}
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/tablet-m3"
+mkdir -p -m 700 "$state_dir"
+
+exec 9>"$state_dir/rotate-watcher.lock"
+flock -n 9 || exit 0
+
+# Y700 built-in panel is natively portrait (1904x3040).
+# Verified accelerometer-to-Hyprland transform mapping:
+#   normal    -> 0 (portrait)
+#   left-up   -> 1 (landscape 90 deg)
+#   bottom-up -> 2 (portrait upside down)
+#   right-up  -> 3 (landscape 270 deg)
+map_orientation() {
+    case $1 in
+        normal)    echo 0 ;;
+        left-up)   echo 1 ;;
+        bottom-up) echo 2 ;;
+        right-up)  echo 3 ;;
+        *)         echo "" ;;
+    esac
+}
+
+sensor_pid=""
+cleanup() {
+    if [[ -n $sensor_pid ]]; then
+        kill "$sensor_pid" 2>/dev/null || true
+    fi
+    pkill -P $$ -x monitor-sensor 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM HUP
+
+# First, make sure touch matches whatever orientation is currently active.
+"$control" sync-touch "$output" >/dev/null 2>&1 || true
+
+# Apply initial accelerometer reading immediately if available.
+init_orient=$(gdbus call --system \
+    --dest net.hadess.SensorProxy \
+    --object-path /net/hadess/SensorProxy \
+    --method org.freedesktop.DBus.Properties.Get \
+    net.hadess.SensorProxy AccelerometerOrientation 2>/dev/null \
+    | sed -n "s/.*'\([^']*\)'.*/\1/p" || true)
+
+if [[ -n $init_orient ]]; then
+    init_t=$(map_orientation "$init_orient")
+    if [[ -n $init_t ]]; then
+        "$control" rotate "$output" "$init_t" >/dev/null 2>&1 || true
+    fi
+fi
+
+# Stream orientation changes with debounce (prevents rapid tilt bursts from dropping modesets).
+pending_t=""
+while true; do
+    coproc SENSOR_PROC { exec monitor-sensor --accel 2>/dev/null; }
+    sensor_pid=$SENSOR_PROC_PID
+
+    while true; do
+        if [[ -n $pending_t ]]; then
+            # Wait 0.25s for orientation to settle before applying.
+            if IFS= read -r -t 0.25 -u "${SENSOR_PROC[0]}" line; then
+                :
+            else
+                rc=$?
+                if (( rc > 128 )); then
+                    # Timeout expired -> orientation settled, apply now.
+                    "$control" rotate "$output" "$pending_t" >/dev/null 2>&1 || true
+                    pending_t=""
+                    continue
+                else
+                    # EOF from monitor-sensor -> break to restart watcher.
+                    break
+                fi
+            fi
+        else
+            IFS= read -r -u "${SENSOR_PROC[0]}" line || break
+        fi
+
+        case $line in
+            *"orientation: "*)         o=${line##*orientation: }; o=${o%)} ;;
+            *"orientation changed: "*) o=${line##*changed: } ;;
+            *) continue ;;
+        esac
+        o=${o%%,*}
+        t=$(map_orientation "$o")
+        [[ -n $t ]] && pending_t=$t
+    done
+
+    wait "$sensor_pid" 2>/dev/null || true
+    sensor_pid=""
+    sleep 1
+done
