@@ -90,7 +90,7 @@ power_source() {
 set_dpms() {
     local state=$1 output=${2:-DSI-1}
     [[ $output =~ ^[[:alnum:]_.-]+$ && ( $state == on || $state == off ) ]] || return 2
-    hyprctl eval "hl.dispatch(hl.dsp.dpms({ state = '$state', monitor = '$output' }))" >/dev/null 2>&1 || true
+    hyprctl eval "hl.dispatch(hl.dsp.dpms({ action = '$state', monitor = '$output' }))" >/dev/null 2>&1 || true
 }
 
 handle_power_button() {

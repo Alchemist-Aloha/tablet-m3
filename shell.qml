@@ -26,19 +26,22 @@ ShellRoot {
 
     // Screen timeout: DPMS off after ShellState.screenTimeout s without input; wake only what we turned off,
     // so a screen switched off with the power button is not woken by a stray touch.
-    IdleMonitor {
-        id: screenIdle
-        property bool screenOffByIdle: false
-        enabled: ShellState.screenTimeout > 0
-        timeout: ShellState.screenTimeout
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (isIdle) {
-                screenOffByIdle = true;
-                Quickshell.execDetached(["bash", Compositor.helper, "dpms", "off", Compositor.panelOutput]);
-            } else if (screenOffByIdle) {
-                screenOffByIdle = false;
-                Quickshell.execDetached(["bash", Compositor.helper, "dpms", "on", Compositor.panelOutput]);
+    // Quickshell 0.3.2's IdleMonitor ignores later timeout changes, so Variants recreates it per value.
+    property bool screenOffByIdle: false
+    Variants {
+        model: ShellState.screenTimeout > 0 ? [ShellState.screenTimeout] : []
+        IdleMonitor {
+            required property int modelData
+            timeout: modelData
+            respectInhibitors: true
+            onIsIdleChanged: {
+                if (isIdle) {
+                    root.screenOffByIdle = true;
+                    Quickshell.execDetached(["bash", Compositor.helper, "dpms", "off", Compositor.panelOutput]);
+                } else if (root.screenOffByIdle) {
+                    root.screenOffByIdle = false;
+                    Quickshell.execDetached(["bash", Compositor.helper, "dpms", "on", Compositor.panelOutput]);
+                }
             }
         }
     }
