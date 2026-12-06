@@ -195,6 +195,12 @@ ShellRoot {
         function toggleRotation(): void { rotation(!ShellState.rotationLocked); }
         function rotate(): void { if (!ShellState.locked) Compositor.rotateStep(); }
         function syncTouch(): void { Compositor.syncTouchOrientation(); }
+        function chargeLimit(enabled: bool): void { if (!ShellState.locked) Compositor.setChargeLimit(enabled); }
+        function toggleChargeLimit(): void { if (!ShellState.locked) Compositor.toggleChargeLimit(); }
+        function chargeLimitStatus(): string {
+            if (!Compositor.chargeLimitSupported) return "unsupported";
+            return (Compositor.chargeLimitEnabled ? "on" : "off") + " " + Compositor.chargeLimitStart + " " + Compositor.chargeLimitEnd;
+        }
     }
     IpcHandler {
         target: "hardware"

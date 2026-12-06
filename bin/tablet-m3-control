@@ -16,6 +16,51 @@ read_decoration() {
     printf '%s %s\n' "$gaps" "$blur"
 }
 
+find_charge_limit_device() {
+    local dev sup all_devs
+    all_devs=$(busctl --system --json=short call org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower EnumerateDevices 2>/dev/null \
+        | jq -r '.data[0][]? | select(. != "/org/freedesktop/UPower/devices/DisplayDevice")') || return 1
+    while IFS= read -r dev; do
+        [[ -n $dev ]] || continue
+        sup=$(busctl --system get-property org.freedesktop.UPower "$dev" org.freedesktop.UPower.Device ChargeThresholdSupported 2>/dev/null || true)
+        if [[ $sup == "b true" ]]; then
+            printf '%s\n' "$dev"
+            return 0
+        fi
+    done < <(awk '/\/battery_/{print} !/\/battery_/{rest=rest $0 "\n"} END{printf "%s", rest}' <<< "$all_devs")
+    return 1
+}
+
+read_charge_limit() {
+    local dev=${1:-}
+    if [[ -z $dev ]]; then
+        dev=$(find_charge_limit_device) || { printf 'unsupported 0 0\n'; return 0; }
+    fi
+    local props sup en start end
+    props=$(busctl --system get-property org.freedesktop.UPower "$dev" org.freedesktop.UPower.Device \
+        ChargeThresholdSupported ChargeThresholdEnabled ChargeStartThreshold ChargeEndThreshold 2>/dev/null) || {
+        printf 'unsupported 0 0\n'
+        return 0
+    }
+    {
+        IFS= read -r sup
+        IFS= read -r en
+        IFS= read -r start
+        IFS= read -r end
+    } <<< "$props"
+    if [[ $sup != "b true" ]]; then
+        printf 'unsupported 0 0\n'
+        return 0
+    fi
+    start=${start#u }; [[ $start =~ ^[0-9]+$ ]] || start=0
+    end=${end#u }; [[ $end =~ ^[0-9]+$ ]] || end=0
+    if [[ $en == "b true" ]]; then
+        printf 'on %s %s\n' "$start" "$end"
+    else
+        printf 'off %s %s\n' "$start" "$end"
+    fi
+}
+
 sync_touch_for_output() {
     local output=${1:-DSI-1}
     [[ $output =~ ^[[:alnum:]_.-]+$ ]] || return 2
@@ -313,6 +358,31 @@ case ${1:-} in
             esac
         fi
         powerprofilesctl get 2>/dev/null || true
+        ;;
+    charge-limit)
+        unset LD_LIBRARY_PATH
+        case ${2:-status} in
+            status)
+                read_charge_limit
+                ;;
+            on|off|toggle)
+                dev=$(find_charge_limit_device) || {
+                    printf 'Charge limit is not supported on this device.\n' >&2
+                    exit 1
+                }
+                if [[ $2 == toggle ]]; then
+                    cur_state=$(read_charge_limit "$dev" | awk '{print $1}')
+                    if [[ $cur_state == on ]]; then val=false; else val=true; fi
+                elif [[ $2 == on ]]; then
+                    val=true
+                else
+                    val=false
+                fi
+                busctl --system call org.freedesktop.UPower "$dev" org.freedesktop.UPower.Device EnableChargeThreshold b "$val" >/dev/null
+                read_charge_limit "$dev"
+                ;;
+            *) exit 2 ;;
+        esac
         ;;
     screenshot)
         dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"

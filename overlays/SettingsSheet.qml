@@ -125,6 +125,8 @@ Scope {
             if (visible) {
                 location.text = ShellState.weatherLocation
                 scroller.contentY = 0
+                Compositor.chargeLimitError = ""
+                Compositor.refreshChargeLimit()
                 body.forceActiveFocus()
             } else {
                 if (ShellState.oskTarget === location) ShellState.hideOsk()
@@ -442,6 +444,58 @@ Scope {
                     Layout.fillWidth: true
                     text: Compositor.settingsError
                     visible: text.length > 0
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    font.pixelSize: 14
+                    color: Theme.error
+                }
+
+                Divider { visible: Compositor.chargeLimitSupported }
+                SectionTitle {
+                    text: "Battery"
+                    visible: Compositor.chargeLimitSupported
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: Compositor.chargeLimitSupported
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        SettingText {
+                            text: Compositor.chargeLimitStart > 0 && Compositor.chargeLimitEnd > 0 && Compositor.chargeLimitStart < Compositor.chargeLimitEnd
+                                ? "Charge limit · " + Compositor.chargeLimitStart + "–" + Compositor.chargeLimitEnd + "%"
+                                : Compositor.chargeLimitEnd > 0
+                                    ? "Charge limit · " + Compositor.chargeLimitEnd + "%"
+                                    : "Charge limit"
+                        }
+                        M3Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: Theme.fgSurfaceVariant
+                            opacity: 0.78
+                            text: Compositor.chargeLimitStart > 0 && Compositor.chargeLimitEnd > 0 && Compositor.chargeLimitStart < Compositor.chargeLimitEnd
+                                ? "Stop charging at " + Compositor.chargeLimitEnd + "%, resume below " + Compositor.chargeLimitStart + "%"
+                                : Compositor.chargeLimitEnd > 0
+                                    ? "Stop charging at " + Compositor.chargeLimitEnd + "% to protect battery health"
+                                    : "Limit maximum charge to protect battery health"
+                        }
+                    }
+                    M3Switch {
+                        text: "Charge limit"
+                        checked: Compositor.chargeLimitEnabled
+                        enabled: !Compositor.chargeLimitBusy
+                        onClicked: {
+                            Haptics.uiTick()
+                            Compositor.toggleChargeLimit()
+                        }
+                    }
+                }
+                M3Text {
+                    Layout.fillWidth: true
+                    text: Compositor.chargeLimitError
+                    visible: Compositor.chargeLimitSupported && text.length > 0
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     font.pixelSize: 14

@@ -27,6 +27,12 @@ Singleton {
     property bool bluetoothEnabled: false
     property string networkLabel: ""
     property string powerProfile: ""
+    property bool chargeLimitSupported: false
+    property bool chargeLimitEnabled: false
+    property int chargeLimitStart: 0
+    property int chargeLimitEnd: 0
+    property bool chargeLimitBusy: false
+    property string chargeLimitError: ""
     property bool nightLightEnabled: false
     property bool autoBrightnessEnabled: true
     property var wifiNetworks: []
@@ -191,6 +197,39 @@ Singleton {
         const next = order[(idx + 1) % order.length];
         powerProfile = next;
         powerProfileProc.exec(["bash", helper, "power-profile", next]);
+    }
+
+    function applyChargeLimitOutput(raw) {
+        const parts = raw.trim().split(/\s+/);
+        if (parts.length < 1) return;
+        const state = parts[0];
+        if (state === "on" || state === "off") {
+            chargeLimitSupported = true;
+            chargeLimitEnabled = (state === "on");
+            chargeLimitStart = parseInt(parts[1], 10) || 0;
+            chargeLimitEnd = parseInt(parts[2], 10) || 0;
+        } else if (state === "unsupported") {
+            chargeLimitSupported = false;
+            chargeLimitEnabled = false;
+            chargeLimitStart = 0;
+            chargeLimitEnd = 0;
+        }
+    }
+    function refreshChargeLimit() {
+        if (chargeLimitSetProc.running || chargeLimitStatusProc.running) return;
+        chargeLimitStatusProc.exec(["bash", helper, "charge-limit", "status"]);
+    }
+    function setChargeLimit(enabled) {
+        if (!chargeLimitSupported || chargeLimitSetProc.running) return;
+        const next = !!enabled;
+        chargeLimitError = "";
+        chargeLimitBusy = true;
+        chargeLimitEnabled = next;
+        chargeLimitWatchdog.restart();
+        chargeLimitSetProc.exec(["bash", helper, "charge-limit", next ? "on" : "off"]);
+    }
+    function toggleChargeLimit() {
+        setChargeLimit(!chargeLimitEnabled);
     }
 
     function takeScreenshot() {
@@ -482,6 +521,39 @@ Singleton {
         }
     }
     Process {
+        id: chargeLimitStatusProc
+        stdout: StdioCollector {
+            onStreamFinished: root.applyChargeLimitOutput(text)
+        }
+    }
+    Process {
+        id: chargeLimitSetProc
+        stdout: StdioCollector { id: chargeLimitSetOut }
+        stderr: StdioCollector { id: chargeLimitSetErr }
+        onExited: (code) => {
+            chargeLimitWatchdog.stop();
+            root.chargeLimitBusy = false;
+            if (code === 0) {
+                root.applyChargeLimitOutput(chargeLimitSetOut.text);
+            } else {
+                root.chargeLimitError = chargeLimitSetErr.text.trim() || "Could not update charge limit.";
+                root.refreshChargeLimit();
+            }
+        }
+    }
+    Timer {
+        id: chargeLimitWatchdog
+        interval: 6000
+        onTriggered: {
+            if (chargeLimitSetProc.running) {
+                chargeLimitSetProc.running = false;
+                root.chargeLimitBusy = false;
+                root.chargeLimitError = "Charge limit request timed out.";
+                root.refreshChargeLimit();
+            }
+        }
+    }
+    Process {
         id: nightLightProc
         stdout: StdioCollector {
             onStreamFinished: {
@@ -612,6 +684,7 @@ Singleton {
             if (!radio.running) radios.running = true;
             if (!powerProfileProc.running) powerProfileProc.exec(["bash", root.helper, "power-profile"]);
             if (!autoBrightProc.running) autoBrightProc.exec(["bash", root.helper, "autobrightness", "status"]);
+            root.refreshChargeLimit();
         }
     }
     // Lightweight self-healing display <-> touch transform integrity check (every 10s)
@@ -623,6 +696,7 @@ Singleton {
         config.exec(["bash", helper, "read-decoration"]);
         nightLightProc.exec(["bash", helper, "nightlight", "status"]);
         autoBrightProc.exec(["bash", helper, "autobrightness", "status"]);
+        refreshChargeLimit();
         syncTouchOrientation();
         syncRotation();
     }
