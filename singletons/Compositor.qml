@@ -446,6 +446,15 @@ Singleton {
                "--why=Tablet M3 handles short and long press of the power button", "sleep", "infinity"]
             : []
         running: command.length > 0
+        onExited: {
+            if (Quickshell.env("TABLET_M3_ISOLATED") !== "1" && command.length > 0)
+                powerKeyInhibitRestart.restart();
+        }
+    }
+    Timer {
+        id: powerKeyInhibitRestart
+        interval: 2000
+        onTriggered: if (!powerKeyInhibit.running && powerKeyInhibit.command.length > 0) powerKeyInhibit.running = true
     }
 
     Process { id: touchSync }

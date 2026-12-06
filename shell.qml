@@ -40,7 +40,7 @@ ShellRoot {
                     Quickshell.execDetached(["bash", Compositor.helper, "dpms", "off", Compositor.panelOutput]);
                 } else if (root.screenOffByIdle) {
                     root.screenOffByIdle = false;
-                    Quickshell.execDetached(["bash", Compositor.helper, "dpms", "on", Compositor.panelOutput]);
+                    Quickshell.execDetached(["bash", Compositor.helper, "dpms", "idle-on", Compositor.panelOutput]);
                 }
             }
         }

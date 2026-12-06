@@ -10,6 +10,18 @@ mkdir -p -m 700 "$state_dir"
 exec 9>"$state_dir/sleep-watch.lock"
 flock -n 9 || exit 0
 
+read_suspend_count() {
+    local c=""
+    read -r c 2>/dev/null < /sys/power/suspend_stats/success || c=""
+    [[ $c =~ ^[0-9]+$ ]] && printf '%s\n' "$c" || true
+}
+
+# Seed suspend counter on startup so power-button handlers can detect kernel resume
+# synchronously (before PrepareForSleep(false) arrives over D-Bus).
+if init_cnt=$(read_suspend_count) && [[ -n $init_cnt ]]; then
+    printf '%s\n' "$init_cnt" > "$state_dir/last-suspend-count"
+fi
+
 mon_pid=""
 cleanup() {
     if [[ -n $mon_pid ]]; then
@@ -20,16 +32,23 @@ cleanup() {
 trap cleanup EXIT INT TERM HUP
 
 while true; do
-    coproc LOGIND_MON { exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null; }
+    # Close FD 9 in the coproc so an orphaned gdbus never holds sleep-watch.lock.
+    coproc LOGIND_MON { exec 9>&-; exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null; }
     mon_pid=$LOGIND_MON_PID
 
     while IFS= read -r -u "${LOGIND_MON[0]}" line; do
         case "$line" in
             *"PrepareForSleep (true,"*)
                 date +%s%3N > "$state_dir/last-sleep-ms"
+                if cnt=$(read_suspend_count) && [[ -n $cnt ]]; then
+                    printf '%s\n' "$cnt" > "$state_dir/last-suspend-count"
+                fi
                 ;;
             *"PrepareForSleep (false,"*)
                 date +%s%3N > "$state_dir/last-resume-ms"
+                if cnt=$(read_suspend_count) && [[ -n $cnt ]]; then
+                    printf '%s\n' "$cnt" > "$state_dir/last-suspend-count"
+                fi
                 "$control" resume "$output" >/dev/null 2>&1 || true
                 printf 'resumed\n'
                 ;;

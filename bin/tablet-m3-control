@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+now_ms_builtin() {
+    local t=${EPOCHREALTIME/./}
+    printf '%s\n' "$((10#${t%???}))"
+}
+entry_ms=$(now_ms_builtin)
+
 script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 root_dir=$(cd -- "$script_dir/.." && pwd)
 night_shader="$root_dir/hypr/nightlight.frag"
@@ -138,18 +144,63 @@ set_dpms() {
     hyprctl eval "hl.dispatch(hl.dsp.dpms({ action = '$state', monitor = '$output' }))" >/dev/null 2>&1 || true
 }
 
-handle_power_button() {
-    local output=${1:-DSI-1}
-    exec 7>"$state_dir/power-button.lock"
-    flock -x 7
+read_suspend_count() {
+    local c=""
+    read -r c 2>/dev/null < /sys/power/suspend_stats/success || c=""
+    [[ $c =~ ^[0-9]+$ ]] && printf '%s\n' "$c" || true
+}
 
-    local now_ms last_resume=0 last_toggle=0 src dpms_on
-    now_ms=$(date +%s%3N)
+# Returns 0 if the system just resumed from s2idle (synchronously detected via
+# kernel suspend_stats before PrepareForSleep(false) arrives, or within 1.5s of
+# last-resume-ms). Ensures DPMS is on when returning 0.
+check_recent_resume() {
+    local output=$1 now_ms=$2
+    local cur_cnt="" saved_cnt="" last_resume=0
+    cur_cnt=$(read_suspend_count)
+    read -r saved_cnt 2>/dev/null < "$state_dir/last-suspend-count" || saved_cnt=""
 
-    # Ignore power-key release immediately after resuming from s2idle.
+    if [[ -n $cur_cnt && $saved_cnt =~ ^[0-9]+$ && $cur_cnt != "$saved_cnt" ]]; then
+        printf '%s\n' "$cur_cnt" > "$state_dir/last-suspend-count"
+        printf '%s\n' "$now_ms" > "$state_dir/last-resume-ms"
+        set_dpms on "$output"
+        return 0
+    elif [[ -n $cur_cnt && ! $saved_cnt =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$cur_cnt" > "$state_dir/last-suspend-count"
+    fi
+
     if read -r last_resume 2>/dev/null < "$state_dir/last-resume-ms" && [[ $last_resume =~ ^[0-9]+$ ]]; then
         if (( now_ms - last_resume >= 0 && now_ms - last_resume < 1500 )); then
             set_dpms on "$output"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+cancel_long_press() {
+    local lpid=""
+    read -r lpid 2>/dev/null < "$state_dir/power-long-pid" || lpid=""
+    if [[ $lpid =~ ^[0-9]+$ ]]; then
+        kill "$lpid" 2>/dev/null || true
+    fi
+    rm -f "$state_dir/power-press-ms" "$state_dir/power-long-fired" "$state_dir/power-long-pid"
+}
+
+handle_power_button_locked() {
+    local output=${1:-DSI-1} now_ms=${2:-$(now_ms_builtin)}
+    local last_idle_wake=0 last_toggle=0 src dpms_on
+
+    # Ignore power-key events immediately after resuming from s2idle.
+    if check_recent_resume "$output" "$now_ms"; then
+        return 0
+    fi
+
+    # If IdleMonitor just woke the screen on this power-button press, keep it on
+    # instead of seeing dpmsStatus==true and immediately blanking/suspending again.
+    if read -r last_idle_wake 2>/dev/null < "$state_dir/last-idle-wake-ms" && [[ $last_idle_wake =~ ^[0-9]+$ ]]; then
+        if (( now_ms - last_idle_wake >= 0 && now_ms - last_idle_wake < 800 )); then
+            set_dpms on "$output"
+            sync_touch_for_output "$output" >/dev/null 2>&1 || true
             return 0
         fi
     fi
@@ -165,23 +216,32 @@ handle_power_button() {
     src=$(power_source)
     dpms_on=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .dpmsStatus' | head -n1)
 
+    # If screen is currently off (on battery or charger), wake it cleanly.
+    if [[ $dpms_on == false ]]; then
+        set_dpms on "$output"
+        sync_touch_for_output "$output" >/dev/null 2>&1 || true
+        return 0
+    fi
+
     if [[ $src == battery ]]; then
-        # If screen was off, wake it cleanly.
-        if [[ $dpms_on == false ]]; then
-            set_dpms on "$output"
-            sync_touch_for_output "$output" >/dev/null 2>&1 || true
+        local pre_cnt=""
+        pre_cnt=$(read_suspend_count)
+        [[ -n $pre_cnt ]] && printf '%s\n' "$pre_cnt" > "$state_dir/last-suspend-count"
+
+        # When Tablet M3 holds logind's handle-power-key inhibitor, we are the sole
+        # handler and can suspend immediately without waiting for logind.
+        if pgrep -u "$UID" -f 'systemd-inhibit.*--who=tablet-m3' >/dev/null 2>&1; then
+            printf '%s\n' "$now_ms" > "$state_dir/last-sleep-ms"
+            timeout 5s systemctl suspend >/dev/null 2>&1 || true
             return 0
         fi
-        # On battery, logind (HandlePowerKey=suspend -> s2idle) handles KEY_POWER press
-        # whenever handle-power-key is not inhibited. Wait briefly to avoid double-suspending;
-        # if logind did not begin sleep (e.g., inhibitor held or missed), trigger s2idle directly.
+
+        # Fallback when tablet-m3 inhibitor is not held: wait briefly for logind.
         sleep 0.2
-        local sleep_ms=0 post_resume=0
-        read -r post_resume 2>/dev/null < "$state_dir/last-resume-ms" || post_resume=0
-        if [[ $post_resume =~ ^[0-9]+$ ]] && (( post_resume >= now_ms - 1500 )); then
-            set_dpms on "$output"
+        if check_recent_resume "$output" "$(now_ms_builtin)"; then
             return 0
         fi
+        local sleep_ms=0
         read -r sleep_ms 2>/dev/null < "$state_dir/last-sleep-ms" || sleep_ms=0
         if [[ ! $sleep_ms =~ ^[0-9]+$ ]] || (( sleep_ms < now_ms - 1500 )); then
             timeout 5s systemctl suspend >/dev/null 2>&1 || true
@@ -198,6 +258,83 @@ handle_power_button() {
     fi
 }
 
+handle_power_button() {
+    local output=${1:-DSI-1}
+    exec 7>"$state_dir/power-button.lock"
+    flock -x 7
+    handle_power_button_locked "$output" "$(now_ms_builtin)"
+}
+
+handle_power_button_down() {
+    local output=${1:-DSI-1}
+    exec 7>"$state_dir/power-button.lock"
+    flock -x 7
+
+    local now_ms last_up=0
+    now_ms=$(now_ms_builtin)
+
+    # Do not arm long-press on s2idle wakeup key press.
+    if check_recent_resume "$output" "$now_ms"; then
+        cancel_long_press
+        return 0
+    fi
+
+    # Guard against out-of-order execution on a quick tap where power-button-up
+    # acquired the lock before power-button-down.
+    if read -r last_up 2>/dev/null < "$state_dir/last-power-up-ms" && [[ $last_up =~ ^[0-9]+$ ]]; then
+        if (( last_up >= entry_ms || (entry_ms - last_up >= 0 && entry_ms - last_up < 80) )); then
+            return 0
+        fi
+    fi
+
+    cancel_long_press
+    printf '%s\n' "$entry_ms" > "$state_dir/power-press-ms"
+    (
+        # Close lock FD so the sleeping timer never blocks power-button-up.
+        exec 7>&-
+        sleep 0.65
+        exec 7>"$state_dir/power-button.lock"
+        flock -x 7
+        cur_ms=
+        read -r cur_ms 2>/dev/null < "$state_dir/power-press-ms" || cur_ms=
+        if [[ $cur_ms == "$entry_ms" ]]; then
+            printf '%s\n' "$entry_ms" > "$state_dir/power-long-fired"
+            set_dpms on "$output" >/dev/null 2>&1 || true
+            "$root_dir/bin/qs" ipc -c tablet-m3 call shell powerMenu >/dev/null 2>&1 || true
+        fi
+    ) </dev/null >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$state_dir/power-long-pid"
+}
+
+handle_power_button_up() {
+    local output=${1:-DSI-1}
+    exec 7>"$state_dir/power-button.lock"
+    flock -x 7
+
+    local now_ms press_ms="" fired_ms=""
+    now_ms=$(now_ms_builtin)
+    printf '%s\n' "$entry_ms" > "$state_dir/last-power-up-ms"
+
+    read -r press_ms 2>/dev/null < "$state_dir/power-press-ms" || press_ms=""
+    read -r fired_ms 2>/dev/null < "$state_dir/power-long-fired" || fired_ms=""
+    cancel_long_press
+
+    if check_recent_resume "$output" "$now_ms"; then
+        return 0
+    fi
+
+    if [[ -n $press_ms && $fired_ms == "$press_ms" ]]; then
+        return 0
+    fi
+    if [[ $press_ms =~ ^[0-9]+$ ]] && (( entry_ms - press_ms >= 650 )); then
+        set_dpms on "$output" >/dev/null 2>&1 || true
+        "$root_dir/bin/qs" ipc -c tablet-m3 call shell powerMenu >/dev/null 2>&1 || true
+        return 0
+    fi
+
+    handle_power_button_locked "$output" "$now_ms"
+}
+
 case ${1:-} in
     power-source)
         power_source
@@ -209,6 +346,11 @@ case ${1:-} in
             on|off)
                 set_dpms "$mode" "$output"
                 [[ $mode == on ]] && sync_touch_for_output "$output" >/dev/null 2>&1 || true
+                ;;
+            idle-on)
+                printf '%s\n' "$entry_ms" > "$state_dir/last-idle-wake-ms"
+                set_dpms on "$output"
+                sync_touch_for_output "$output" >/dev/null 2>&1 || true
                 ;;
             toggle)
                 cur=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .dpmsStatus' | head -n1)
@@ -226,38 +368,10 @@ case ${1:-} in
         handle_power_button "${2:-DSI-1}"
         ;;
     power-button-down)
-        output=${2:-DSI-1}
-        press_ms=$(date +%s%3N)
-        printf '%s\n' "$press_ms" > "$state_dir/power-press-ms"
-        rm -f "$state_dir/power-long-fired"
-        (
-            sleep 0.65
-            cur_ms=
-            read -r cur_ms 2>/dev/null < "$state_dir/power-press-ms" || cur_ms=
-            if [[ $cur_ms == "$press_ms" ]]; then
-                printf '%s\n' "$press_ms" > "$state_dir/power-long-fired"
-                set_dpms on "$output" >/dev/null 2>&1 || true
-                "$root_dir/bin/qs" ipc -c tablet-m3 call shell powerMenu >/dev/null 2>&1 || true
-            fi
-        ) </dev/null >/dev/null 2>&1 &
+        handle_power_button_down "${2:-DSI-1}"
         ;;
     power-button-up)
-        output=${2:-DSI-1}
-        press_ms=
-        fired_ms=
-        read -r press_ms 2>/dev/null < "$state_dir/power-press-ms" || press_ms=
-        read -r fired_ms 2>/dev/null < "$state_dir/power-long-fired" || fired_ms=
-        rm -f "$state_dir/power-press-ms" "$state_dir/power-long-fired"
-        if [[ -n $press_ms && $fired_ms == "$press_ms" ]]; then
-            exit 0
-        fi
-        if [[ $press_ms =~ ^[0-9]+$ ]]; then
-            now_ms=$(date +%s%3N)
-            if (( now_ms - press_ms >= 650 )); then
-                exit 0
-            fi
-        fi
-        handle_power_button "$output"
+        handle_power_button_up "${2:-DSI-1}"
         ;;
     resume)
         output=${2:-DSI-1}
