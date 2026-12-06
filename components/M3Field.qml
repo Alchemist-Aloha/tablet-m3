@@ -13,7 +13,7 @@ B.TextField {
     topPadding: 8
     bottomPadding: 8
     font.family: Theme.fontFamily
-    font.pixelSize: 16
+    font.pixelSize: Theme.sp(16)
     color: Theme.fgSurface
     placeholderTextColor: Theme.fgSurfaceVariant
     selectionColor: Theme.primary

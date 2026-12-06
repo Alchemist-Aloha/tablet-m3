@@ -21,6 +21,12 @@ Singleton {
 
     readonly property int touch: 48
     readonly property int gap: 8
+    property bool reduceMotion: false
+    property real fontScale: 1.0
+
+    function sp(px: real): int {
+        return Math.max(10, Math.round(px * fontScale));
+    }
     readonly property color scrim: "#000000"
     readonly property color primary: role("primary", "#b9c6ff")
     readonly property color fgPrimary: role("on_primary", "#1d2e62")

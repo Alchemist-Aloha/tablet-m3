@@ -37,6 +37,7 @@ rounded:
   r2: "2px"
   r4: "4px"
   r13: "13px"
+  r16: "16px"
   r20: "20px"
   r22: "22px"
   r24: "24px"
@@ -70,6 +71,18 @@ components:
     rounded: "{rounded.r24}"
     padding: "8px 16px"
     height: "48px"
+  switch-off:
+    backgroundColor: "{colors.surface-container-high}"
+    textColor: "{colors.on-surface-variant}"
+    rounded: "{rounded.r16}"
+    width: "52px"
+    height: "32px"
+  switch-on:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.r16}"
+    width: "52px"
+    height: "32px"
   text-field:
     backgroundColor: "{colors.surface-container-high}"
     textColor: "{colors.on-surface}"
@@ -131,7 +144,7 @@ This record is derived from the QML and Hyprland configuration. Dimensions are Q
 
 ## Colors
 
-The fallback palette places Soft Periwinkle over cool Ink Slate. `Theme` reads dark Matugen roles from `colors.json` when available. Missing or invalid roles use the values above. No separate secondary or tertiary accent is defined. Source: `@singletons/Theme.qml`.
+The fallback palette places Soft Periwinkle over cool Ink Slate. `Theme` reads dark Matugen roles from `colors.json` when available. Missing or invalid roles use the values above. No separate secondary or tertiary accent is defined. Source: `singletons/Theme.qml`.
 
 ### Primary
 
@@ -148,7 +161,7 @@ The fallback palette places Soft Periwinkle over cool Ink Slate. `Theme` reads d
 
 ## Typography
 
-The hierarchy uses a single Qt application font at the current system setting. There is no bundled display face, fixed line-height scale, or letter-spacing scale. `M3Text` uses native Qt rendering and plain text by default. Sources: `@singletons/Theme.qml` and `@components/M3Text.qml`.
+The hierarchy uses a single Qt application font at the current system setting. There is no bundled display face, fixed line-height scale, or letter-spacing scale. `M3Text` uses native Qt rendering and plain text by default. Sources: `singletons/Theme.qml` and `components/M3Text.qml`.
 
 - **Display:** the centered Lock Screen time (92 px). The Home and shade clocks are much smaller (28 px).
 - **Headline and title:** the Multitask Overview heading (26 px Medium; 22 px during split selection), shade section headings (22 px), and notification summaries (17 px Medium).
@@ -158,10 +171,10 @@ The hierarchy uses a single Qt application font at the current system setting. T
 
 ## Layout
 
-- **System bands:** the status bar paints 28 px and reserves 27 px. Its actions sit left, clock center, indicators right. The bottom layer paints inside a 34 px surface; tiled apps stop 33 px above the bottom edge through a bottom `gaps_out`, not an exclusive zone, so shell overlays and their scrims still reach the edge. The split keyboard reserves its height minus those 33 px. The input strip contracts from 34 px to 20 px with the keyboard; the visible indicator is thinner than this strip. Native app tiles have zero gaps, borders, and rounding. Sources: `@layers/StatusBar.qml`, `@layers/EdgeHitboxes.qml`, `@hypr/tablet-m3.lua`.
-- **Home:** horizontal pages retain a five-column, four-row grid in both orientations. Side margins grow from 16 px in portrait to 36 px in landscape; icon boxes adapt within 44–56 px. The persistent dock stays centered at the bottom, with the same icon sizing as the grid. Source: `@layers/DesktopHome.qml`.
-- **Quick Shade:** top-aligned, centered, and capped at 1024 px fully open, with 24 px inner side insets. Controls and notifications stack unless the content area is at least 780 px wide and wider than tall. Tile grid stays two columns with 8 px gutters. Source: `@layers/QuickShade.qml`.
-- **Multitask Overview:** a horizontal, snapping card row centers the current window. Card width is the smaller of 620 px or 72% of the viewport, with 18 px between cards. Source: `@layers/RecentsOverview.qml`.
+- **System bands:** the status bar paints 28 px and reserves 27 px. Its actions sit left, clock center, indicators right. The bottom layer paints inside a 34 px surface; tiled apps stop 33 px above the bottom edge through a bottom `gaps_out`, not an exclusive zone, so shell overlays and their scrims still reach the edge. The split keyboard reserves its height minus those 33 px. The input strip contracts from 34 px to 20 px with the keyboard; the visible indicator is thinner than this strip. Native app tiles have zero gaps, borders, and rounding. Sources: `layers/StatusBar.qml`, `layers/EdgeHitboxes.qml`, `hypr/tablet-m3.lua`.
+- **Home:** horizontal pages retain a five-column, four-row grid in both orientations. Side margins grow from 16 px in portrait to 36 px in landscape; icon boxes adapt within 44–56 px. Folder squircles use a quiet 1 px `outline-variant` border at rest, and page indicator dots wrap their 8 px visual pills in 24–34 × 28 px touch targets. The persistent dock sits centered 34 px above the bottom edge (clear of the 34 px bottom gesture strip), holds up to 7 apps with adaptive slot width and spacing, and keeps docked apps exclusive to the dock rather than duplicating them on Home pages. Source: `layers/DesktopHome.qml`.
+- **Quick Shade:** top-aligned, centered, and capped at 1024 px fully open, with 24 px inner side insets. Controls and notifications stack unless the content area is at least 780 px wide and wider than tall. Tile grid stays two columns with 8 px gutters. Source: `layers/QuickShade.qml`.
+- **Multitask Overview:** a horizontal, snapping card row centers the current window. Card width is the smaller of 620 px or 72% of the viewport, with 18 px between cards. Source: `layers/RecentsOverview.qml`.
 - **Touch spacing:** the shared action button has a 48 px minimum in both dimensions; the field is 52 px high by default. Compact system bands and keyboard rows have their own sizing rather than sharing the large-control footprint.
 
 ## Elevation & Depth
@@ -182,9 +195,9 @@ Tonal at rest, layered in motion. The main shell layers use surface contrast and
 
 ### Buttons and fields
 
-- **`M3Button`:** filled, tonal (default), and selected. Centered 14 px DemiBold label; 8 px vertical and 16 px horizontal padding. The foreground-tinted state layer is 8% on hover and 14% pressed; keyboard focus adds a 2 px foreground outline; disabled opacity is 45%. Source: `@components/M3Button.qml`.
-- **`M3Switch`:** Material 3 switch (52 × 32 track in a 48 px target) for every binary on/off setting. Off: high-container track, 2 px muted outline, 16 px thumb; on: primary track, 24 px on-primary thumb; 28 px while pressed. Not self-toggling: bind `checked` to state and flip it in `onClicked`. Source: `@components/M3Switch.qml`.
-- **`M3Field`:** high-container fill; 1 px outline at rest changes to a 2 px primary stroke on focus. Text selection uses the primary foreground/background pair. Tapping an already-focused field can re-open the on-screen keyboard without taking over text selection. Source: `@components/M3Field.qml`.
+- **`M3Button`:** filled, tonal (default), and selected. Centered 14 px DemiBold label; 8 px vertical and 16 px horizontal padding. The foreground-tinted state layer is 8% on hover and 14% pressed; keyboard focus adds a 2 px foreground outline; disabled opacity is 45%. Source: `components/M3Button.qml`.
+- **`M3Switch`:** Material 3 switch (52 × 32 track in a 48 px target) for every binary on/off setting. Off: high-container track, 2 px muted outline, 16 px thumb; on: primary track, 24 px on-primary thumb; 28 px while pressed. Not self-toggling: bind `checked` to state and flip it in `onClicked`. Source: `components/M3Switch.qml`.
+- **`M3Field`:** high-container fill; 1 px outline at rest changes to a 2 px primary stroke on focus. Text selection uses the primary foreground/background pair. Tapping an already-focused field can re-open the on-screen keyboard without taking over text selection. Source: `components/M3Field.qml`.
 
 ### Tiles, badges, and cards
 
@@ -195,10 +208,10 @@ Tonal at rest, layered in motion. The main shell layers use surface contrast and
 
 ### Navigation and motion
 
-- **Dock:** translucent container with a thin outline, with pinned app shortcuts and a primary underline for running apps. Press scales the shortcut; long-press and right-click expose app options.
+- **Dock & Home reordering:** translucent dock container with a thin outline, pinned app shortcuts (up to 7), and a primary underline for running apps. Press scales the shortcut; long-press and drag lifts an icon into a tonal drag ghost (`surface-container-high` with a 2 px `primary` outline) to reorder across Home pages, insert into or swap with dock slots, or drag out of the dock onto Home, with neighboring icons sliding smoothly and a `primary-container` drop-slot highlight. Releasing a long-press without dragging (or right-clicking) opens app options and the Customize Dock sheet.
 - **Bottom gesture indicator:** a 114 × 4 px foreground line at rest, on a 128 × 8 px scrim backing. It widens to 122 px and changes to primary on press/drag. Keep the visual separate from the larger touch area and above the on-screen keyboard.
-- **Predictive Back:** side-specific pill with arrow, using the primary container while tracking and primary at commit. A haptic tick marks the threshold when supported. Source: `@shell.qml`.
-- **Motion:** direct drags follow the finger; springs carry release velocity into the settle or return, with rubber-band resistance where the gesture needs it. The default spatial spring uses stiffness 420 and damping ratio 0.82. Short component feedback remains a separate animation (70 ms tile press scale; 100 ms gesture-indicator width). Source: `@components/AndroidSpring.qml`.
+- **Predictive Back:** side-specific pill with arrow, using the primary container while tracking and primary at commit. A haptic tick marks the threshold when supported. Source: `shell.qml`.
+- **Motion:** direct drags follow the finger; springs carry release velocity into the settle or return, with rubber-band resistance where the gesture needs it. The default spatial spring uses stiffness 420 and damping ratio 0.82. Short component feedback remains a separate animation (70 ms tile press scale; 100 ms gesture-indicator width). Source: `components/AndroidSpring.qml`.
 
 ## Do's and Don'ts
 

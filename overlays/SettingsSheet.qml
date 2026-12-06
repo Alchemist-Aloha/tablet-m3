@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtCore
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import "../components"
 import "../singletons"
 
@@ -85,7 +86,7 @@ Scope {
 
     component SectionTitle: M3Text {
         Layout.fillWidth: true
-        font.pixelSize: 14
+        font.pixelSize: Theme.sp(14)
         font.weight: Font.DemiBold
         color: Theme.primary
     }
@@ -93,7 +94,7 @@ Scope {
     component SettingText: M3Text {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 15
+        font.pixelSize: Theme.sp(15)
         color: Theme.fgSurfaceVariant
     }
 
@@ -113,6 +114,26 @@ Scope {
         readonly property real smallerScale: Compositor.nextScale(outputName, currentScale, false)
         readonly property real largerScale: Compositor.nextScale(outputName, currentScale, true)
         readonly property int currentHz: outputName ? Compositor.outputRefreshRate(outputName) : 0
+        property bool addingDockApp: false
+        readonly property var availableDockAdditions: {
+            if (!addingDockApp) return []
+            const entries = DesktopEntries.applications.values
+            const dockList = ShellState.toList(ShellState.dockApps)
+            const out = []
+            for (let i = 0; i < entries.length; ++i) {
+                const a = entries[i]
+                if (!dockList.includes(a.id)) out.push(a)
+            }
+            return out.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id))
+        }
+
+        function iconSource(iconName) {
+            if (!iconName) return Qt.resolvedUrl("../components/GenericApp.svg")
+            return iconName.startsWith("/")
+                ? "file://" + iconName.split("/").map(encodeURIComponent).join("/")
+                : Quickshell.iconPath(iconName, true) || Qt.resolvedUrl("../components/GenericApp.svg")
+        }
+
         signal dismiss()
 
         focus: true
@@ -124,6 +145,7 @@ Scope {
         onVisibleChanged: {
             if (visible) {
                 location.text = ShellState.weatherLocation
+                body.addingDockApp = false
                 scroller.contentY = 0
                 Compositor.chargeLimitError = ""
                 Compositor.refreshChargeLimit()
@@ -407,6 +429,28 @@ Scope {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
+                    SettingText { text: "Text size · " + Math.round(ShellState.fontScale * 100) + "%" }
+                    Repeater {
+                        model: [
+                            { label: "Small", value: 0.9 },
+                            { label: "Default", value: 1.0 },
+                            { label: "Large", value: 1.15 },
+                            { label: "XL", value: 1.3 }
+                        ]
+                        delegate: M3Button {
+                            required property var modelData
+                            text: modelData.label
+                            selected: Math.abs(ShellState.fontScale - modelData.value) < 0.02
+                            onClicked: {
+                                Haptics.uiTick()
+                                ShellState.fontScale = modelData.value
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     SettingText { text: "Window gaps · " + Compositor.decorationGaps + " dp" }
                     M3Button {
                         text: "Less"
@@ -424,6 +468,19 @@ Scope {
                         onClicked: {
                             Haptics.uiTick()
                             Compositor.setDecoration(Math.min(24, Compositor.decorationGaps + 2), Compositor.decorationBlur)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    SettingText { text: "Reduce motion" }
+                    M3Switch {
+                        text: "Reduce motion"
+                        checked: ShellState.reduceMotion
+                        onClicked: {
+                            Haptics.uiTick()
+                            ShellState.reduceMotion = !ShellState.reduceMotion
                         }
                     }
                 }
@@ -590,7 +647,7 @@ Scope {
                         delegate: M3Button {
                             required property var modelData
                             text: modelData.label
-                            selected: ShellState.quickTiles.includes(modelData.id)
+                            selected: ShellState.toList(ShellState.quickTiles).includes(modelData.id)
                             Accessible.name: (selected ? "Unpin " : "Pin ") + text
                             onClicked: {
                                 Haptics.uiTick()
@@ -599,17 +656,49 @@ Scope {
                         }
                     }
                 }
+                Divider {}
+                SectionTitle { text: "Home and dock" }
+                SettingText { text: "Long-press and drag icons on Home or the dock to reorder, or drag apps between Home and the dock. Pinned dock apps do not duplicate on Home pages." }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    SettingText { text: "Dock apps · " + ShellState.dockApps.length + " / " + ShellState.maxDockApps }
+                    M3Button {
+                        text: body.addingDockApp ? "Done adding" : "Add app"
+                        selected: body.addingDockApp
+                        enabled: body.addingDockApp || ShellState.dockApps.length < ShellState.maxDockApps
+                        onClicked: {
+                            Haptics.uiTick()
+                            body.addingDockApp = !body.addingDockApp
+                        }
+                    }
+                    M3Button {
+                        text: "Reset home order"
+                        enabled: ShellState.toList(ShellState.homeOrder).length > 0
+                        onClicked: {
+                            Haptics.uiTick()
+                            ShellState.resetHomeOrder()
+                        }
+                    }
+                }
                 SettingText {
-                    text: "Dock shortcuts (long-press any desktop app to pin)"
-                    visible: ShellState.dockApps.length > 0
+                    text: "No apps pinned to the dock."
+                    visible: ShellState.dockApps.length === 0
                 }
                 Repeater {
                     model: ShellState.dockApps
                     delegate: RowLayout {
                         required property string modelData
-                        readonly property string appName: DesktopEntries.byId(modelData)?.name || modelData
+                        required property int index
+                        readonly property var appEntry: DesktopEntries.byId(modelData)
+                        readonly property string appName: appEntry?.name || modelData
                         Layout.fillWidth: true
                         spacing: 8
+                        IconImage {
+                            implicitSize: 28
+                            asynchronous: true
+                            source: body.iconSource(appEntry ? appEntry.icon : modelData)
+                        }
                         M3Text {
                             Layout.fillWidth: true
                             text: appName
@@ -618,11 +707,48 @@ Scope {
                             font.pixelSize: 15
                         }
                         M3Button {
+                            text: "←"
+                            Accessible.name: "Move " + appName + " left in Dock"
+                            enabled: index > 0
+                            onClicked: {
+                                Haptics.uiTick()
+                                ShellState.moveDockApp(index, index - 1)
+                            }
+                        }
+                        M3Button {
+                            text: "→"
+                            Accessible.name: "Move " + appName + " right in Dock"
+                            enabled: index < ShellState.dockApps.length - 1
+                            onClicked: {
+                                Haptics.uiTick()
+                                ShellState.moveDockApp(index, index + 1)
+                            }
+                        }
+                        M3Button {
                             text: "Remove"
                             Accessible.name: "Unpin " + appName + " from Dock"
                             onClicked: {
                                 Haptics.uiTick()
                                 ShellState.unpinFromDock(modelData)
+                            }
+                        }
+                    }
+                }
+                Flow {
+                    visible: body.addingDockApp
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Repeater {
+                        model: body.availableDockAdditions
+                        delegate: M3Button {
+                            required property var modelData
+                            text: "+ " + (modelData.name || modelData.id)
+                            enabled: ShellState.dockApps.length < ShellState.maxDockApps
+                            onClicked: {
+                                Haptics.uiTick()
+                                ShellState.pinToDock(modelData.id)
+                                if (ShellState.dockApps.length >= ShellState.maxDockApps)
+                                    body.addingDockApp = false
                             }
                         }
                     }

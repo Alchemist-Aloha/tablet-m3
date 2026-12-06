@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-04T04:46:15.874Z",
+  "generatedAt": "2026-12-06T20:36:00.000Z",
   "title": "Design System: Tablet M3",
   "extensions": {
     "colorMeta": {
@@ -268,6 +268,22 @@
       "css": ".ds-m3-button{position:relative;min-width:48px;min-height:48px;padding:8px 16px;border:0;border-radius:999px;background:#364679;color:#dce1ff;font:inherit;font-size:14px;font-weight:600}.ds-m3-button::after{content:\"\";position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;pointer-events:none}.ds-m3-button:hover::after{opacity:.08}.ds-m3-button:active::after{opacity:.14}.ds-m3-button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}.ds-m3-button:disabled{opacity:.45}"
     },
     {
+      "name": "Switch — Off",
+      "kind": "custom",
+      "refersTo": "switch-off",
+      "description": "Material 3 binary toggle in its off state (52 × 32 track inside a 48 px touch target).",
+      "html": "<button class=\"ds-switch ds-switch-off\" type=\"button\" role=\"switch\" aria-checked=\"false\" aria-label=\"Night light\"><span class=\"ds-switch-track\"><span class=\"ds-switch-thumb\"></span></span></button>",
+      "css": ".ds-switch{display:inline-grid;place-items:center;width:60px;height:48px;padding:0;border:0;background:transparent;cursor:pointer}.ds-switch-track{position:relative;width:52px;height:32px;border-radius:16px;box-sizing:border-box;background:#292b37;border:2px solid #c6c5d4;transition:background 120ms}.ds-switch-thumb{position:absolute;top:50%;left:14px;width:16px;height:16px;border-radius:999px;background:#c6c5d4;transform:translate(-50%,-50%);transition:width 120ms,height 120ms}.ds-switch:active .ds-switch-thumb{width:28px;height:28px}.ds-switch:focus-visible .ds-switch-track{outline:2px solid #b9c6ff;outline-offset:4px}.ds-switch:disabled{opacity:.38}"
+    },
+    {
+      "name": "Switch — On",
+      "kind": "custom",
+      "refersTo": "switch-on",
+      "description": "Material 3 binary toggle in its on state with primary track and on-primary thumb.",
+      "html": "<button class=\"ds-switch ds-switch-on\" type=\"button\" role=\"switch\" aria-checked=\"true\" aria-label=\"Night light\"><span class=\"ds-switch-track\"><span class=\"ds-switch-thumb\"></span></span></button>",
+      "css": ".ds-switch{display:inline-grid;place-items:center;width:60px;height:48px;padding:0;border:0;background:transparent;cursor:pointer}.ds-switch-on .ds-switch-track{position:relative;width:52px;height:32px;border-radius:16px;box-sizing:border-box;background:#b9c6ff;border:0;transition:background 120ms}.ds-switch-on .ds-switch-thumb{position:absolute;top:50%;left:36px;width:24px;height:24px;border-radius:999px;background:#1d2e62;transform:translate(-50%,-50%);transition:width 120ms,height 120ms}.ds-switch-on:active .ds-switch-thumb{width:28px;height:28px}.ds-switch-on:focus-visible .ds-switch-track{outline:2px solid #b9c6ff;outline-offset:4px}.ds-switch:disabled{opacity:.38}"
+    },
+    {
       "name": "Text Field",
       "kind": "input",
       "refersTo": "text-field",
@@ -350,7 +366,7 @@
       }
     ],
     "dos": [
-      "Do use `Theme` roles for new QML controls and `M3Button`, `M3Field`, or `M3Text` where their behavior fits.",
+      "Do use `Theme` roles for new QML controls and `M3Button`, `M3Switch`, `M3Field`, or `M3Text` where their behavior fits.",
       "Do keep focus, selection, and press states distinct; keep visible text or an accessible name on interactive controls.",
       "Do preserve the bottom gesture path when adding a keyboard-aware sheet or overlay.",
       "Do keep direct manipulation tied to finger motion, then hand off velocity to `AndroidSpring` where the existing interaction does."

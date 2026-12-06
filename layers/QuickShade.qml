@@ -29,6 +29,21 @@ Layer {
     property bool editingTiles: false
     property string detailPanel: "" // "", "wifi", "bluetooth"
     property string wifiAuthSsid: ""
+    property string wifiAuthSecurity: ""
+
+    function openWifiPassword(ssid: string, security: string): void {
+        wifiAuthSsid = ssid;
+        wifiAuthSecurity = security || "";
+        wifiPassField.clear();
+        wifiPassPopup.showPassword = false;
+        wifiPassPopup.open();
+        Qt.callLater(() => {
+            if (wifiPassPopup.visible) {
+                wifiPassField.forceActiveFocus();
+                ShellState.openOsk(wifiPassField);
+            }
+        });
+    }
 
     readonly property var tiles: ({
         wifi: { label: qsTr("Wi-Fi"), icon: "network-wireless", expandable: true },
@@ -77,6 +92,8 @@ Layer {
         Haptics.uiTick();
         editingTiles = false;
         wifiAuthSsid = "";
+        wifiAuthSecurity = "";
+        wifiPassPopup.close();
         detailPanel = kind;
         quickControls.contentY = 0;
         if (kind === "wifi") Compositor.refreshWifiList(false);
@@ -85,7 +102,9 @@ Layer {
 
     function closeDetail(): void {
         if (ShellState.oskTarget === wifiPassField) ShellState.hideOsk();
+        wifiPassPopup.close();
         wifiAuthSsid = "";
+        wifiAuthSecurity = "";
         detailPanel = "";
         quickControls.contentY = 0;
     }
@@ -98,6 +117,7 @@ Layer {
             editingTiles = false;
             closeDetail();
             powerMenu.close();
+            wifiPassPopup.close();
         }
     }
 
@@ -165,7 +185,7 @@ Layer {
     component SettingTile: T.Button {
         id: tile
         required property string tileId
-        readonly property bool selected: shade.editingTiles ? ShellState.quickTiles.includes(tileId) : shade.tileActive(tileId)
+        readonly property bool selected: shade.editingTiles ? ShellState.toList(ShellState.quickTiles).includes(tileId) : shade.tileActive(tileId)
         readonly property bool expandable: !shade.editingTiles && !!shade.tiles[tileId].expandable
         readonly property string detail: shade.editingTiles
             ? (selected ? qsTr("Pinned") : qsTr("Not pinned")) : shade.status(tileId, selected)
@@ -206,6 +226,7 @@ Layer {
 
             IconImage {
                 implicitSize: 22
+                asynchronous: true
                 source: Quickshell.iconPath(shade.tiles[tile.tileId].icon, true)
                 visible: source.toString().length > 0
             }
@@ -218,7 +239,7 @@ Layer {
                     Layout.fillWidth: true
                     text: tile.text
                     color: tile.selected && tile.down ? Theme.fgPrimary : tile.foreground
-                    font.pixelSize: 14
+                    font.pixelSize: Theme.sp(14)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
@@ -228,7 +249,7 @@ Layer {
                     text: tile.detail
                     textFormat: Text.PlainText
                     color: tile.selected ? (tile.down ? Theme.fgPrimary : Theme.fgPrimaryContainer) : Theme.fgSurfaceVariant
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.sp(12)
                     elide: Text.ElideRight
                 }
             }
@@ -237,15 +258,20 @@ Layer {
             T.AbstractButton {
                 id: expandBtn
                 visible: tile.expandable
-                Layout.preferredWidth: 32
-                Layout.preferredHeight: 38
-                focusPolicy: Qt.NoFocus
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 48
+                focusPolicy: Qt.TabFocus
                 Accessible.name: qsTr("More %1 options").arg(tile.text)
                 onClicked: shade.openDetail(tile.tileId)
 
                 background: Rectangle {
-                    radius: 16
+                    anchors.centerIn: parent
+                    width: 36
+                    height: 36
+                    radius: 18
                     color: expandBtn.down ? Theme.scrimFor(0.24) : "transparent"
+                    border.width: expandBtn.visualFocus ? 2 : 0
+                    border.color: Theme.primary
                 }
                 contentItem: Item {
                     Shape {
@@ -347,7 +373,7 @@ Layer {
             | PointerHandler.ApprovesCancellation
         property bool allowStart: true
         enabled: active || inFlight || (allowStart && shade.interactive
-            && !powerMenu.visible && !volumeSlider.pressed && !brightness.pressed)
+            && !powerMenu.visible && !wifiPassPopup.visible && !volumeSlider.pressed && !brightness.pressed)
 
         property bool inFlight: false
         property real startProgress: 1
@@ -435,7 +461,9 @@ Layer {
             enabled: shade.visible
             sequence: "Escape"
             onActivated: {
-                if (powerMenu.visible)
+                if (wifiPassPopup.visible)
+                    wifiPassPopup.close();
+                else if (powerMenu.visible)
                     powerMenu.close();
                 else if (shade.detailPanel.length)
                     shade.closeDetail();
@@ -507,9 +535,51 @@ Layer {
                         }
                     }
 
-                    M3Button {
-                        text: shade.editingTiles ? qsTr("Done") : qsTr("Edit")
+                    component ToolbarIconBtn: T.AbstractButton {
+                        id: tbtn
+                        property string svgPath: ""
+                        property bool selected: false
+                        implicitWidth: 48
+                        implicitHeight: 48
+                        focusPolicy: Qt.TabFocus
+                        hoverEnabled: true
+                        scale: down ? 0.92 : 1.0
+                        Behavior on scale { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
+
+                        background: Rectangle {
+                            radius: 24
+                            color: tbtn.selected ? Theme.primaryContainer : Theme.surfaceContainerHigh
+                            border.width: tbtn.visualFocus ? 2 : 0
+                            border.color: tbtn.selected ? Theme.fgPrimaryContainer : Theme.primary
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                color: tbtn.selected ? Theme.fgPrimaryContainer : Theme.fgSurface
+                                opacity: tbtn.down ? 0.14 : tbtn.hovered ? 0.08 : 0
+                            }
+                        }
+                        contentItem: Item {
+                            Shape {
+                                anchors.centerIn: parent
+                                width: 20; height: 20
+                                ShapePath {
+                                    fillColor: "transparent"
+                                    strokeColor: tbtn.selected ? Theme.fgPrimaryContainer : Theme.fgSurface
+                                    strokeWidth: 1.8
+                                    capStyle: ShapePath.RoundCap
+                                    joinStyle: ShapePath.RoundJoin
+                                    PathSvg { path: tbtn.svgPath }
+                                }
+                            }
+                        }
+                    }
+
+                    ToolbarIconBtn {
                         selected: shade.editingTiles
+                        Accessible.name: shade.editingTiles ? qsTr("Done editing quick tiles") : qsTr("Edit quick tiles")
+                        svgPath: shade.editingTiles
+                            ? "M 4 10.5 L 8.2 14.5 L 16 5.5"
+                            : "M 13.5 3.5 L 16.5 6.5 L 6.5 16.5 L 3.5 16.5 L 3.5 13.5 Z M 11.2 5.8 L 14.2 8.8"
                         onClicked: {
                             Haptics.uiTick();
                             shade.closeDetail();
@@ -517,15 +587,17 @@ Layer {
                             quickControls.contentY = 0;
                         }
                     }
-                    M3Button {
-                        text: qsTr("Settings")
+                    ToolbarIconBtn {
+                        Accessible.name: qsTr("Tablet settings")
+                        svgPath: "M 10 7.4 A 2.6 2.6 0 1 0 10 12.6 A 2.6 2.6 0 1 0 10 7.4 Z M 8.7 2.0 L 11.3 2.0 L 11.8 4.0 L 13.3 4.6 L 15.0 3.5 L 16.5 5.0 L 15.4 6.7 L 16.0 8.2 L 18.0 8.7 L 18.0 11.3 L 16.0 11.8 L 15.4 13.3 L 16.5 15.0 L 15.0 16.5 L 13.3 15.4 L 11.8 16.0 L 11.3 18.0 L 8.7 18.0 L 8.2 16.0 L 6.7 15.4 L 5.0 16.5 L 3.5 15.0 L 4.6 13.3 L 4.0 11.8 L 2.0 11.3 L 2.0 8.7 L 4.0 8.2 L 4.6 6.7 L 3.5 5.0 L 5.0 3.5 L 6.7 4.6 L 8.2 4.0 Z"
                         onClicked: {
                             Haptics.uiTick();
                             ShellState.openSettings(false);
                         }
                     }
-                    M3Button {
-                        text: qsTr("Power")
+                    ToolbarIconBtn {
+                        Accessible.name: qsTr("Power options")
+                        svgPath: "M 10 2.8 L 10 9.8 M 6.2 5.2 A 6.2 6.2 0 1 0 13.8 5.2"
                         onClicked: {
                             Haptics.uiTick();
                             powerMenu.open();
@@ -610,78 +682,15 @@ Layer {
                                     wrapMode: Text.Wrap
                                 }
 
-                                // Optional inline password bar for connecting to a new secured network
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    visible: shade.wifiAuthSsid.length > 0
-                                    Layout.preferredHeight: wifiAuthCol.implicitHeight + 20
-                                    radius: 20
-                                    color: Theme.surfaceContainer
-
-                                    ColumnLayout {
-                                        id: wifiAuthCol
-                                        anchors { fill: parent; margins: 10 }
-                                        spacing: 8
-
-                                        M3Text {
-                                            Layout.fillWidth: true
-                                            text: qsTr("Password for %1").arg(shade.wifiAuthSsid)
-                                            font.pixelSize: 14
-                                            font.weight: Font.Medium
-                                            elide: Text.ElideRight
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            M3Field {
-                                                id: wifiPassField
-                                                Layout.fillWidth: true
-                                                echoMode: TextInput.Password
-                                                placeholderText: qsTr("Wi-Fi password")
-                                                onFieldTapped: {
-                                                    wifiPassField.forceActiveFocus();
-                                                    ShellState.openOsk(wifiPassField);
-                                                }
-                                                onAccepted: {
-                                                    const ssid = shade.wifiAuthSsid;
-                                                    const pw = wifiPassField.text;
-                                                    wifiPassField.clear();
-                                                    shade.wifiAuthSsid = "";
-                                                    if (ShellState.oskTarget === wifiPassField) ShellState.hideOsk();
-                                                    Compositor.connectWifi(ssid, pw);
-                                                }
-                                            }
-                                            M3Button {
-                                                filled: true
-                                                text: qsTr("Join")
-                                                onClicked: {
-                                                    Haptics.uiTick();
-                                                    const ssid = shade.wifiAuthSsid;
-                                                    const pw = wifiPassField.text;
-                                                    wifiPassField.clear();
-                                                    shade.wifiAuthSsid = "";
-                                                    if (ShellState.oskTarget === wifiPassField) ShellState.hideOsk();
-                                                    Compositor.connectWifi(ssid, pw);
-                                                }
-                                            }
-                                            M3Button {
-                                                text: qsTr("Cancel")
-                                                onClicked: {
-                                                    wifiPassField.clear();
-                                                    shade.wifiAuthSsid = "";
-                                                    if (ShellState.oskTarget === wifiPassField) ShellState.hideOsk();
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
                                 Repeater {
                                     model: Compositor.wifiEnabled ? Compositor.wifiNetworks : []
                                     delegate: Rectangle {
+                                        id: wifiRow
                                         required property var modelData
+                                        readonly property bool needsPassword: !modelData.connected && !modelData.saved
+                                            && !!modelData.security && modelData.security !== "--"
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 58
+                                        Layout.preferredHeight: 60
                                         radius: 18
                                         color: modelData.connected ? Theme.primaryContainer : Theme.surfaceContainer
 
@@ -696,39 +705,33 @@ Layer {
                                                     Layout.fillWidth: true
                                                     text: modelData.ssid
                                                     color: modelData.connected ? Theme.fgPrimaryContainer : Theme.fgSurface
-                                                    font.pixelSize: 15
+                                                    font.pixelSize: Theme.sp(15)
                                                     font.weight: Font.Medium
                                                     elide: Text.ElideRight
                                                 }
                                                 M3Text {
                                                     Layout.fillWidth: true
-                                                    text: (modelData.connected ? qsTr("Connected · ") : "")
+                                                    text: (modelData.connected ? qsTr("Connected · ") : modelData.saved ? qsTr("Saved · ") : "")
                                                         + modelData.signal + "%"
-                                                        + (modelData.security ? (" · " + modelData.security) : " · Open")
+                                                        + (modelData.security && modelData.security !== "--" ? (" · " + modelData.security) : qsTr(" · Open"))
                                                     color: modelData.connected ? Theme.fgPrimaryContainer : Theme.fgSurfaceVariant
-                                                    font.pixelSize: 12
+                                                    font.pixelSize: Theme.sp(12)
                                                     elide: Text.ElideRight
                                                 }
                                             }
 
                                             M3Button {
-                                                visible: !modelData.connected && !!modelData.security
-                                                text: qsTr("Pass")
-                                                onClicked: {
-                                                    Haptics.uiTick();
-                                                    shade.wifiAuthSsid = modelData.ssid;
-                                                    wifiPassField.clear();
-                                                    wifiPassField.forceActiveFocus();
-                                                    ShellState.openOsk(wifiPassField);
-                                                }
-                                            }
-                                            M3Button {
                                                 filled: !modelData.connected
                                                 text: modelData.connected ? qsTr("Disconnect") : qsTr("Connect")
                                                 onClicked: {
                                                     Haptics.uiTick();
-                                                    if (modelData.connected) Compositor.disconnectWifi();
-                                                    else Compositor.connectWifi(modelData.ssid);
+                                                    if (modelData.connected) {
+                                                        Compositor.disconnectWifi();
+                                                    } else if (wifiRow.needsPassword) {
+                                                        shade.openWifiPassword(modelData.ssid, modelData.security);
+                                                    } else {
+                                                        Compositor.connectWifi(modelData.ssid);
+                                                    }
                                                 }
                                             }
                                         }
@@ -1449,6 +1452,125 @@ Layer {
                     Layout.fillWidth: true
                     text: qsTr("Cancel")
                     onClicked: powerMenu.close()
+                }
+            }
+        }
+
+        // Modal Wi-Fi Password Popup for connecting to a new secured SSID
+        Popup {
+            id: wifiPassPopup
+            property bool showPassword: false
+            x: Math.round((canvas.width - width) / 2)
+            y: {
+                const availH = Math.max(height + 24, canvas.height - (ShellState.oskRequested ? ShellState.oskHeight + 24 : 0));
+                return Math.max(20, Math.round((availH - height) / 2));
+            }
+            width: Math.min(420, canvas.width - 36)
+            padding: 20
+            modal: true
+            dim: true
+            focus: true
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            onClosed: {
+                if (ShellState.oskTarget === wifiPassField) ShellState.hideOsk();
+                wifiPassField.clear();
+                showPassword = false;
+                shade.wifiAuthSsid = "";
+                shade.wifiAuthSecurity = "";
+            }
+
+            function submitPassword(): void {
+                const ssid = shade.wifiAuthSsid;
+                const pw = wifiPassField.text;
+                if (!ssid || !pw.length) return;
+                wifiPassPopup.close();
+                Compositor.connectWifi(ssid, pw);
+            }
+
+            background: Rectangle {
+                radius: 28
+                color: Theme.surfaceContainerHigh
+                border.width: 1
+                border.color: Theme.outlineVariant
+            }
+            Overlay.modal: Rectangle { color: Theme.scrimFor(0.45) }
+
+            contentItem: ColumnLayout {
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    M3Text {
+                        Layout.fillWidth: true
+                        text: shade.wifiAuthSsid
+                        font.pixelSize: Theme.sp(20)
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                    }
+                    M3Text {
+                        Layout.fillWidth: true
+                        text: shade.wifiAuthSecurity.length
+                            ? qsTr("Enter %1 password").arg(shade.wifiAuthSecurity)
+                            : qsTr("Enter Wi-Fi password")
+                        font.pixelSize: Theme.sp(13)
+                        color: Theme.fgSurfaceVariant
+                        elide: Text.ElideRight
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    M3Field {
+                        id: wifiPassField
+                        Layout.fillWidth: true
+                        echoMode: wifiPassPopup.showPassword ? TextInput.Normal : TextInput.Password
+                        passwordMaskDelay: 0
+                        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                        placeholderText: qsTr("Password")
+                        Accessible.name: qsTr("Wi-Fi password")
+                        onFieldTapped: {
+                            wifiPassField.forceActiveFocus();
+                            ShellState.openOsk(wifiPassField);
+                        }
+                        onAccepted: wifiPassPopup.submitPassword()
+                    }
+
+                    M3Button {
+                        text: wifiPassPopup.showPassword ? qsTr("Hide") : qsTr("Show")
+                        selected: wifiPassPopup.showPassword
+                        onClicked: {
+                            Haptics.uiTick();
+                            wifiPassPopup.showPassword = !wifiPassPopup.showPassword;
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    M3Button {
+                        text: qsTr("Cancel")
+                        onClicked: {
+                            Haptics.uiTick();
+                            wifiPassPopup.close();
+                        }
+                    }
+                    M3Button {
+                        filled: true
+                        enabled: wifiPassField.text.length > 0
+                        text: qsTr("Connect")
+                        onClicked: {
+                            Haptics.uiTick();
+                            wifiPassPopup.submitPassword();
+                        }
+                    }
                 }
             }
         }

@@ -36,8 +36,13 @@ Singleton {
     property alias rotationLocked: saved.rotationLocked
     property alias weatherLocation: saved.weatherLocation
     property alias dockApps: saved.dockApps
+    property alias dockCustomized: saved.dockCustomized
+    property alias homeOrder: saved.homeOrder
     property alias homeFolders: saved.homeFolders
     property alias quickTiles: saved.quickTiles
+    readonly property int maxDockApps: 7
+    property bool homePopupOpen: false
+    signal dismissHomePopups()
     property alias keyHaptics: saved.keyHaptics
     property alias uiHaptics: saved.uiHaptics
     property alias hapticStrength: saved.hapticStrength
@@ -46,6 +51,8 @@ Singleton {
     property alias oskSplitMode: saved.oskSplitMode
     property alias showRefreshRate: saved.showRefreshRate
     property alias screenTimeout: saved.screenTimeout
+    property alias reduceMotion: saved.reduceMotion
+    property alias fontScale: saved.fontScale
 
     property real backProgress: 0
     property real backDistance: 0
@@ -341,6 +348,7 @@ Singleton {
         if (locked) return;
         if (oskRequested) hideOsk();
         else if (settingsOpen || shadeProgress > 0.02 || recentsOpen) closePanels();
+        else if (homePopupOpen) dismissHomePopups();
         else Compositor.back();
     }
 
@@ -349,45 +357,199 @@ Singleton {
         quickTiles = quickTiles.includes(id) ? quickTiles.filter(tile => tile !== id) : [...quickTiles, id];
     }
 
-    function pinToDock(id) {
-        if (!id || dockApps.includes(id)) return;
-        if (dockApps.length >= 7) return;
-        dockApps = [...dockApps, id];
+    function toList(v) {
+        if (!v || typeof v.length !== "number") return [];
+        const out = [];
+        for (let i = 0; i < v.length; ++i) out.push(v[i]);
+        return out;
     }
-    function unpinFromDock(id) {
-        dockApps = dockApps.filter(appId => appId !== id);
+
+    function ensureDockInitialized(defaultIds) {
+        if (dockCustomized || toList(dockApps).length > 0) return;
+        const defaults = toList(defaultIds);
+        if (defaults.length === 0) return;
+        dockCustomized = true;
+        dockApps = defaults.slice(0, maxDockApps);
+    }
+
+    function removeAppFromAllFolders(appId) {
+        const folders = toList(homeFolders);
+        if (!appId || folders.length === 0) return;
+        let changed = false;
+        const next = [];
+        for (let i = 0; i < folders.length; ++i) {
+            const f = folders[i];
+            const apps = toList(f ? f.apps : null);
+            if (apps.includes(appId)) {
+                changed = true;
+                const filtered = apps.filter(a => a !== appId);
+                if (filtered.length > 0) next.push({ id: f.id, name: f.name, apps: filtered });
+            } else if (f) {
+                next.push(f);
+            }
+        }
+        if (changed) homeFolders = next;
+    }
+
+    function pinToDock(id, insertIndex) {
+        if (!id) return false;
+        const current = toList(dockApps);
+        if (current.includes(id)) return false;
+        if (current.length >= maxDockApps) return false;
+        dockCustomized = true;
+        removeAppFromAllFolders(id);
+        const order = toList(homeOrder);
+        if (order.length > 0) {
+            const appKey = "app:" + id;
+            if (order.includes(appKey))
+                homeOrder = order.filter(k => k !== appKey);
+        }
+        if (typeof insertIndex === "number" && insertIndex >= 0 && insertIndex <= current.length)
+            current.splice(insertIndex, 0, id);
+        else
+            current.push(id);
+        dockApps = current;
+        return true;
+    }
+
+    function unpinFromDock(id, targetHomeIndex, currentHomeKeys) {
+        if (!id) return;
+        dockCustomized = true;
+        const current = toList(dockApps);
+        if (!current.includes(id)) return;
+        dockApps = current.filter(appId => appId !== id);
+        const keyList = toList(currentHomeKeys);
+        if (currentHomeKeys && typeof targetHomeIndex === "number" && targetHomeIndex >= 0) {
+            const appKey = "app:" + id;
+            const keys = keyList.filter(k => k !== appKey);
+            const idx = Math.max(0, Math.min(keys.length, targetHomeIndex));
+            keys.splice(idx, 0, appKey);
+            homeOrder = keys;
+        }
+    }
+
+    function moveDockApp(fromIndex, toIndex) {
+        const current = toList(dockApps);
+        if (fromIndex < 0 || fromIndex >= current.length) return;
+        const clampedTo = Math.max(0, Math.min(current.length - 1, toIndex));
+        if (fromIndex === clampedTo) return;
+        dockCustomized = true;
+        const item = current.splice(fromIndex, 1)[0];
+        current.splice(clampedTo, 0, item);
+        dockApps = current;
+    }
+
+    function replaceDockApp(dockIndex, newAppId, currentHomeKeys, sourceHomeIndex) {
+        const current = toList(dockApps);
+        if (!newAppId || dockIndex < 0 || dockIndex >= current.length) return false;
+        const oldId = current[dockIndex];
+        if (oldId === newAppId) return true;
+        dockCustomized = true;
+        removeAppFromAllFolders(newAppId);
+        const existingIdx = current.indexOf(newAppId);
+        if (existingIdx >= 0) {
+            current[dockIndex] = newAppId;
+            current[existingIdx] = oldId;
+            dockApps = current;
+            return true;
+        }
+        current[dockIndex] = newAppId;
+        dockApps = current;
+        if (currentHomeKeys) {
+            const newKey = "app:" + newAppId;
+            const oldKey = "app:" + oldId;
+            const keys = toList(currentHomeKeys);
+            const pos = (typeof sourceHomeIndex === "number" && sourceHomeIndex >= 0 && sourceHomeIndex < keys.length && keys[sourceHomeIndex] === newKey)
+                ? sourceHomeIndex : keys.indexOf(newKey);
+            if (pos >= 0) {
+                keys[pos] = oldKey;
+            } else {
+                const filtered = keys.filter(k => k !== newKey && k !== oldKey);
+                filtered.push(oldKey);
+                homeOrder = filtered;
+                return true;
+            }
+            homeOrder = keys.filter((k, i) => keys.indexOf(k) === i);
+        }
+        return true;
+    }
+
+    function resetDockToDefaults(defaultIds) {
+        const next = toList(defaultIds).slice(0, maxDockApps);
+        for (let i = 0; i < next.length; ++i) removeAppFromAllFolders(next[i]);
+        dockCustomized = true;
+        dockApps = next;
+    }
+
+    function reorderHomeItems(currentKeys, fromIndex, toIndex) {
+        const keys = toList(currentKeys);
+        if (keys.length === 0) return;
+        if (fromIndex < 0 || fromIndex >= keys.length) return;
+        const clampedTo = Math.max(0, Math.min(keys.length - 1, toIndex));
+        if (fromIndex === clampedTo) return;
+        const item = keys.splice(fromIndex, 1)[0];
+        keys.splice(clampedTo, 0, item);
+        homeOrder = keys;
+    }
+
+    function resetHomeOrder() {
+        homeOrder = [];
     }
 
     function createFolder(name, appId) {
         const folderId = "folder-" + Date.now();
+        const curDock = toList(dockApps);
+        if (appId && curDock.includes(appId)) {
+            dockCustomized = true;
+            dockApps = curDock.filter(a => a !== appId);
+        }
         const apps = appId ? [appId] : [];
-        homeFolders = [...homeFolders, { id: folderId, name: (name || "Folder").trim(), apps }];
+        homeFolders = [...toList(homeFolders), { id: folderId, name: (name || "Folder").trim(), apps }];
+        const order = toList(homeOrder);
+        if (appId && order.length > 0) {
+            const idx = order.indexOf("app:" + appId);
+            if (idx >= 0) {
+                order[idx] = "folder:" + folderId;
+                homeOrder = order;
+            }
+        }
         return folderId;
     }
     function addAppToFolder(folderId, appId) {
         if (!folderId || !appId) return;
-        homeFolders = homeFolders.map(f => {
+        const curDock = toList(dockApps);
+        if (curDock.includes(appId)) {
+            dockCustomized = true;
+            dockApps = curDock.filter(a => a !== appId);
+        }
+        homeFolders = toList(homeFolders).map(f => {
             if (f.id !== folderId) return f;
-            const apps = Array.isArray(f.apps) ? f.apps : [];
+            const apps = toList(f.apps);
             if (apps.includes(appId)) return f;
             return { id: f.id, name: f.name, apps: [...apps, appId] };
         });
     }
     function removeAppFromFolder(folderId, appId) {
-        homeFolders = homeFolders.map(f => {
+        homeFolders = toList(homeFolders).map(f => {
             if (f.id !== folderId) return f;
-            const apps = (Array.isArray(f.apps) ? f.apps : []).filter(a => a !== appId);
+            const apps = toList(f.apps).filter(a => a !== appId);
             return { id: f.id, name: f.name, apps };
         }).filter(f => f.apps.length > 0);
     }
     function renameFolder(folderId, newName) {
         const clean = (newName || "").trim();
         if (!clean) return;
-        homeFolders = homeFolders.map(f => f.id === folderId
-            ? { id: f.id, name: clean, apps: f.apps } : f);
+        homeFolders = toList(homeFolders).map(f => f.id === folderId
+            ? { id: f.id, name: clean, apps: toList(f.apps) } : f);
     }
     function deleteFolder(folderId) {
-        homeFolders = homeFolders.filter(f => f.id !== folderId);
+        homeFolders = toList(homeFolders).filter(f => f.id !== folderId);
+        const order = toList(homeOrder);
+        if (order.length > 0) {
+            const key = "folder:" + folderId;
+            if (order.includes(key))
+                homeOrder = order.filter(k => k !== key);
+        }
     }
 
     onRecentsOpenChanged: recentsSpring.animateTo(recentsOpen && !locked ? 1 : 0, 0)
@@ -512,6 +674,8 @@ Singleton {
             property string weatherLocation: ""
             property bool rotationLocked: false
             property var dockApps: []
+            property bool dockCustomized: false
+            property var homeOrder: []
             property var homeFolders: []
             property var quickTiles: ["wifi", "bluetooth", "rotation", "dnd", "nightlight", "autobrightness", "power", "screenshot"]
             property bool keyHaptics: true
@@ -522,6 +686,8 @@ Singleton {
             property bool oskSplitMode: false
             property bool showRefreshRate: false
             property int screenTimeout: 120 // seconds, 0 = never
+            property bool reduceMotion: false
+            property real fontScale: 1.0
         }
     }
 

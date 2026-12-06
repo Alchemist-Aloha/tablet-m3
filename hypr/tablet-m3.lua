@@ -50,10 +50,10 @@ end
 hl.config({
     general = {
         gaps_in = 0,
-        -- Bottom 33 logical px (exact 88 physical px at 8/3 scale) keeps tiled apps clear of the
-        -- 34px gesture strip; a gap, not an exclusive zone, so shell overlays still reach the edge.
-        -- Keep in sync with nav_reserve in bin/tablet-m3-control.
-        gaps_out = {top = 0, right = 0, bottom = 33, left = 0},
+        -- Bottom 42 logical px (exact 112 physical px at 8/3 scale) keeps tiled apps cleanly above
+        -- the 34px gesture strip with 8px breathing room; a gap, not an exclusive zone, so shell
+        -- overlays still reach the edge. Keep in sync with nav_reserve in bin/tablet-m3-control.
+        gaps_out = {top = 0, right = 0, bottom = 42, left = 0},
         border_size = 0,
     },
     decoration = {
@@ -62,6 +62,7 @@ hl.config({
     },
     misc = {
         disable_hyprland_logo = true,
+        disable_splash_rendering = true,
         force_default_wallpaper = 0,
         background_color = "0x121318",
     },

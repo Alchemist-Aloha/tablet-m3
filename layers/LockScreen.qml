@@ -162,22 +162,24 @@ Scope {
                             text: Qt.formatTime(clock.date, "H:mm")
                             horizontalAlignment: Text.AlignHCenter
                             font.pixelSize: 92
-                            color: "white"
+                            color: Theme.fgSurface
                         }
                         M3Text {
                             width: parent.width
                             text: Qt.formatDate(clock.date, "dddd, MMMM d")
                             horizontalAlignment: Text.AlignHCenter
                             font.pixelSize: 18
-                            color: "white"
+                            color: Theme.fgSurface
                         }
                     }
 
-                    // Media playback & notification previews
-                    RowLayout {
+                    // Media playback & notification previews (side-by-side in landscape, stacked in portrait)
+                    GridLayout {
                         visible: !!root.player || root.previewNotifications.length > 0
                         width: parent.width
-                        spacing: 12
+                        columns: lockSurface.width > lockSurface.height ? 2 : 1
+                        columnSpacing: 12
+                        rowSpacing: 12
 
                         Rectangle {
                             visible: !!root.player
@@ -293,7 +295,7 @@ Scope {
                         width: 120
                         height: 4
                         radius: 2
-                        color: "white"
+                        color: Theme.fgSurface
                         opacity: 0.75
                     }
                 }

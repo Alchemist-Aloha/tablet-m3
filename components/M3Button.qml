@@ -17,7 +17,7 @@ T.Button {
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
     font.family: Theme.fontFamily
-    font.pixelSize: 14
+    font.pixelSize: Theme.sp(14)
     font.weight: Font.DemiBold
 
     contentItem: M3Text {

@@ -172,8 +172,8 @@ Layer {
                 topMargin: overview.frameTop
                 bottomMargin: overview.navBottom
             }
-            y: 28 * (1 - overview.overviewSpatial)
-            scale: 0.90 + 0.10 * overview.overviewSpatial
+            y: ShellState.reduceMotion ? 0 : 28 * (1 - overview.overviewSpatial)
+            scale: ShellState.reduceMotion ? 1.0 : 0.90 + 0.10 * overview.overviewSpatial
             opacity: overview.overviewVis
             visible: overview.overviewVis > 0.005
             enabled: ShellState.recentsOpen && !ShellState.appSwipeActive && overview.progress > 0.7
@@ -194,7 +194,7 @@ Layer {
 
                 M3Text {
                     text: overview.splitAnchor ? qsTr("Select second window for split") : qsTr("Recent apps")
-                    font.pixelSize: overview.splitAnchor ? 22 : 26
+                    font.pixelSize: Theme.sp(overview.splitAnchor ? 22 : 26)
                     font.weight: Font.Medium
                 }
 
@@ -333,15 +333,20 @@ Layer {
                     id: hbtn
                     property string svgPath: ""
                     property bool active: false
-                    implicitWidth: 38
-                    implicitHeight: 38
-                    focusPolicy: Qt.NoFocus
+                    implicitWidth: 44
+                    implicitHeight: 44
+                    focusPolicy: Qt.TabFocus
 
                     background: Rectangle {
+                        anchors.centerIn: parent
+                        width: 38
+                        height: 38
                         radius: 19
                         color: hbtn.active ? Theme.primaryContainer
                              : hbtn.down ? Theme.primaryContainer
                              : Theme.surfaceContainerHigh
+                        border.width: hbtn.visualFocus ? 2 : 0
+                        border.color: Theme.primary
                     }
                     contentItem: Item {
                         Shape {
@@ -515,6 +520,7 @@ Layer {
 
                             IconImage {
                                 implicitSize: 28
+                                asynchronous: true
                                 source: card.iconName.startsWith("/") ? "file://" + card.iconName.split("/").map(encodeURIComponent).join("/")
                                       : Quickshell.iconPath(card.iconName, true) || Qt.resolvedUrl("../components/GenericApp.svg")
                             }
@@ -527,7 +533,7 @@ Layer {
                                     Layout.fillWidth: true
                                     text: card.windowTitle
                                     textFormat: Text.PlainText
-                                    font.pixelSize: 15
+                                    font.pixelSize: Theme.sp(15)
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                 }
@@ -652,6 +658,7 @@ Layer {
                                     IconImage {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         implicitSize: 48
+                                        asynchronous: true
                                         source: card.iconName.startsWith("/") ? "file://" + card.iconName.split("/").map(encodeURIComponent).join("/")
                                               : Quickshell.iconPath(card.iconName, true) || Qt.resolvedUrl("../components/GenericApp.svg")
                                     }
@@ -660,7 +667,7 @@ Layer {
                                         width: parent.width
                                         text: qsTr("Loading preview…")
                                         color: Theme.fgSurfaceVariant
-                                        font.pixelSize: 14
+                                        font.pixelSize: Theme.sp(14)
                                         horizontalAlignment: Text.AlignHCenter
                                     }
                                 }
@@ -834,13 +841,14 @@ Layer {
                         IconImage {
                             anchors.verticalCenter: parent.verticalCenter
                             implicitSize: 22
+                            asynchronous: true
                             source: liveAppCard.iconName.startsWith("/") ? overview.localUrl(liveAppCard.iconName)
                                   : Quickshell.iconPath(liveAppCard.iconName, true) || Qt.resolvedUrl("../components/GenericApp.svg")
                         }
                         M3Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: liveAppCard.appName
-                            font.pixelSize: 15
+                            font.pixelSize: Theme.sp(15)
                             font.weight: Font.Medium
                             elide: Text.ElideRight
                         }

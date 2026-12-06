@@ -101,11 +101,12 @@ Layer {
             id: iconHit
             anchors {
                 top: parent.top
-                topMargin: 10
+                topMargin: 6
                 horizontalCenter: parent.horizontalCenter
             }
-            width: 44
-            height: 40
+            width: 48
+            height: 48
+            Accessible.role: osd.brightnessMode ? Accessible.Graphic : Accessible.Button
             Accessible.name: osd.brightnessMode ? qsTr("Brightness") : (osd.muted ? qsTr("Unmute") : qsTr("Mute"))
 
             Rectangle {
@@ -157,7 +158,9 @@ Layer {
                 left: parent.left
                 right: parent.right
             }
+            Accessible.role: Accessible.Slider
             Accessible.name: osd.brightnessMode ? qsTr("Brightness") : qsTr("Volume")
+            Accessible.description: (osd.muted ? "0%" : Math.round(osd.value * 100) + "%")
 
             property double lastBrightEmit: 0
 

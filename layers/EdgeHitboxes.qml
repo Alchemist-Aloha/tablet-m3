@@ -9,10 +9,11 @@ import "../singletons"
 Scope {
     id: edges
 
+    readonly property bool buttonNav: ShellState.navMode === "buttons"
     readonly property int gestureStrip: hasKeyboard ? 20 : 34
     readonly property int navInset: 20
     readonly property int statusInset: 27
-    readonly property int statusLeftInset: 96
+    readonly property int statusLeftInset: 108
     readonly property real flickSpeed: 420
     readonly property real navDistance: 44
     readonly property bool hasPanel: ShellState.settingsOpen || ShellState.recentsOpen
@@ -255,6 +256,7 @@ Scope {
 
             Item {
                 id: navTarget
+                visible: !edges.buttonNav || edges.hasKeyboard
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
                 width: 180
                 height: edges.gestureStrip
@@ -305,12 +307,79 @@ Scope {
                 }
             }
 
+            // 3-Button Android navigation bar (Back · Home · Recents) when navMode === "buttons"
+            Row {
+                id: threeButtonBar
+                visible: edges.buttonNav && !edges.hasKeyboard
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+                height: edges.gestureStrip
+                spacing: Math.min(84, Math.max(24, Math.round((navigation.width - 260) / 4)))
+
+                component NavBarBtn: T.AbstractButton {
+                    id: nbtn
+                    property string svgPath: ""
+                    implicitWidth: 68
+                    implicitHeight: edges.gestureStrip
+                    focusPolicy: Qt.NoFocus
+                    hoverEnabled: true
+                    scale: down ? 0.90 : 1.0
+                    Behavior on scale { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
+
+                    background: Rectangle {
+                        anchors.centerIn: parent
+                        width: 56
+                        height: 26
+                        radius: 13
+                        color: nbtn.down ? Theme.primaryContainer
+                             : nbtn.hovered ? Theme.scrimFor(0.42)
+                             : Theme.scrimFor(0.32)
+                    }
+                    contentItem: Item {
+                        Shape {
+                            anchors.centerIn: parent
+                            width: 16; height: 16
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: nbtn.down ? Theme.fgPrimaryContainer : Theme.fgSurface
+                                strokeWidth: 1.9
+                                capStyle: ShapePath.RoundCap
+                                joinStyle: ShapePath.RoundJoin
+                                PathSvg { path: nbtn.svgPath }
+                            }
+                        }
+                    }
+                }
+
+                NavBarBtn {
+                    Accessible.name: qsTr("Back")
+                    svgPath: "M 10.5 3.5 L 5.5 8 L 10.5 12.5"
+                    onClicked: {
+                        Haptics.uiTick();
+                        ShellState.back();
+                    }
+                }
+                NavBarBtn {
+                    Accessible.name: qsTr("Home")
+                    svgPath: "M 8 3 A 5 5 0 1 0 8 13 A 5 5 0 1 0 8 3 Z"
+                    onClicked: edges.homePressed()
+                }
+                NavBarBtn {
+                    Accessible.name: qsTr("Recent apps")
+                    svgPath: "M 4 4 L 12 4 L 12 12 L 4 12 Z"
+                    onClicked: {
+                        Haptics.uiTick();
+                        if (ShellState.recentsOpen) ShellState.closePanels();
+                        else ShellState.showRecents();
+                    }
+                }
+            }
+
             DragHandler {
                 id: navDrag
                 target: null
                 dragThreshold: 6
                 grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesCancellation
-                enabled: active || route.length > 0 || (!shadeDrag.inFlight && !ShellState.shadeDragging)
+                enabled: active || route.length > 0 || ((!edges.buttonNav || edges.hasKeyboard) && !shadeDrag.inFlight && !ShellState.shadeDragging)
 
                 property string route: ""
                 property bool consumed: false

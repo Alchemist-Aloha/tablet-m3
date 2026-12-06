@@ -48,8 +48,8 @@ Layer {
         id: sbtn
         property string svgPath: ""
         property bool activeState: false
-        implicitWidth: 38
-        implicitHeight: 24
+        implicitWidth: 44
+        implicitHeight: 28
         focusPolicy: Qt.NoFocus
         hoverEnabled: true
 
@@ -59,6 +59,9 @@ Layer {
         Behavior on scale { NumberAnimation { duration: 60; easing.type: Easing.OutQuad } }
 
         background: Rectangle {
+            anchors.centerIn: parent
+            width: 40
+            height: 24
             radius: 10
             color: sbtn.activeState ? Theme.primaryContainer
                  : sbtn.down ? Theme.surfaceContainerHigh
@@ -90,7 +93,7 @@ Layer {
         visible: !ShellState.locked
         x: 0
         y: 0
-        width: 96
+        width: 108
         height: parent.height
 
         Row {

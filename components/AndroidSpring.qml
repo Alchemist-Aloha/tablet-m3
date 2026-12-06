@@ -1,4 +1,5 @@
 import QtQuick
+import "../singletons"
 
 // Real AOSP SpringForce physics driver synchronized to display vsync (120/165Hz).
 // Implements: a = -stiffness * (x - target) - 2 * dampingRatio * sqrt(stiffness) * v
@@ -29,6 +30,11 @@ QtObject {
 
     function animateTo(dest: real, initialVelocity: real): void {
         target = Math.max(minValue, Math.min(maxValue, dest))
+        if (Theme.reduceMotion) {
+            snapTo(target)
+            finished()
+            return
+        }
         if (initialVelocity !== undefined && Number.isFinite(initialVelocity)) {
             velocity = initialVelocity
         }

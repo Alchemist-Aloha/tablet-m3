@@ -88,6 +88,8 @@ ShellRoot {
     ToastBanner { id: toast }
     PolkitDialog { id: polkit; enabled: !root.isolated }
     Binding { target: ShellState; property: "oskBlocked"; value: polkit.active }
+    Binding { target: Theme; property: "reduceMotion"; value: ShellState.reduceMotion }
+    Binding { target: Theme; property: "fontScale"; value: ShellState.fontScale }
     EdgeHitboxes {}
 
     // AOSP BackPanelController / EdgePanelParams Predictive Back physics

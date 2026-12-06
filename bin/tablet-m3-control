@@ -264,8 +264,14 @@ case ${1:-} in
         export LC_ALL=C
         rescan=${2:-no}
         [[ $rescan == yes || $rescan == no ]] || rescan=no
+        saved_ssids=$(nmcli -t -e no -f NAME,TYPE connection show 2>/dev/null \
+            | awk -F: '$NF == "802-11-wireless" { sub(/:802-11-wireless$/, ""); print }' || true)
         nmcli -t -e no -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan "$rescan" 2>/dev/null \
-            | awk -F: '
+            | awk -F: -v saved_raw="$saved_ssids" '
+                BEGIN {
+                    n = split(saved_raw, arr, "\n")
+                    for (k = 1; k <= n; k++) if (arr[k] != "") saved[arr[k]] = 1
+                }
                 {
                     inuse = ($1 == "*" ? "1" : "0")
                     sig = $2 + 0
@@ -273,9 +279,10 @@ case ${1:-} in
                     ssid = ""
                     for (i = 4; i <= NF; i++) ssid = (i == 4 ? $i : ssid ":" $i)
                     if (ssid == "") next
+                    is_saved = (ssid in saved ? "1" : "0")
                     if (!(ssid in best) || inuse == "1" || sig > best[ssid]) {
                         best[ssid] = (inuse == "1" ? 999 : sig)
-                        line[ssid] = inuse "\t" sig "\t" sec "\t" ssid
+                        line[ssid] = inuse "\t" sig "\t" sec "\t" is_saved "\t" ssid
                     }
                 }
                 END { for (s in line) print line[s] }
@@ -558,7 +565,7 @@ case ${1:-} in
     decoration)
         gaps=$2 blur=$3
         [[ $gaps =~ ^[0-9]+$ && $gaps -le 32 && ( $blur == true || $blur == false ) ]] || exit 2
-        nav_reserve=33 # bottom gesture strip; keep in sync with hypr/tablet-m3.lua
+        nav_reserve=42 # bottom gesture strip + clearance; keep in sync with hypr/tablet-m3.lua
         hyprctl eval "hl.config({ general={gaps_out={top=$gaps,right=$gaps,bottom=$((gaps + nav_reserve)),left=$gaps},gaps_in=$((gaps / 2))}, decoration={blur={enabled=$blur}} })" >/dev/null
         read_decoration
         ;;

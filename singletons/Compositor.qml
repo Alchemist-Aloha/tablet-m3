@@ -579,11 +579,20 @@ Singleton {
                 const list = [];
                 for (const line of lines) {
                     const parts = line.split("\t");
-                    if (parts.length >= 4) {
+                    if (parts.length >= 5) {
                         list.push({
                             connected: parts[0] === "1",
                             signal: parseInt(parts[1], 10) || 0,
                             security: parts[2] || "",
+                            saved: parts[3] === "1",
+                            ssid: parts.slice(4).join("\t")
+                        });
+                    } else if (parts.length >= 4) {
+                        list.push({
+                            connected: parts[0] === "1",
+                            signal: parseInt(parts[1], 10) || 0,
+                            security: parts[2] || "",
+                            saved: false,
                             ssid: parts.slice(3).join("\t")
                         });
                     }

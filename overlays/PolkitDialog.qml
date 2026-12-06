@@ -83,27 +83,42 @@ Scope {
                     Keys.onEscapePressed: service.cancel()
 
                     Column {
-                        anchors.centerIn: parent
+                        readonly property int safeTop: 32
+                        readonly property int safeBottom: 40
+                        readonly property int keyboardBlockH: service.showKeys ? (localKeys.implicitHeight + 24 + 12) : 0
+                        readonly property int maxCardH: Math.max(200, parent.height - safeTop - safeBottom - keyboardBlockH)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: Math.round((safeTop - safeBottom) / 2)
                         width: Math.min(784, parent.width - 48)
                         spacing: 12
 
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.min(496, parent.width)
-                            height: content.implicitHeight + 44
+                            height: Math.min(parent.maxCardH, content.implicitHeight + 44)
                             radius: 28
                             color: Theme.surfaceContainerHigh
+                            clip: true
 
-                            ColumnLayout {
-                                id: content
+                            Flickable {
                                 anchors.fill: parent
                                 anchors.margins: 22
-                                spacing: 12
+                                contentWidth: width
+                                contentHeight: content.implicitHeight
+                                interactive: contentHeight > height + 2
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+
+                                ColumnLayout {
+                                    id: content
+                                    width: parent.width
+                                    spacing: 12
 
                                 M3Text {
                                     Layout.fillWidth: true
                                     text: "Authentication required"
-                                    font.pixelSize: 24
+                                    font.pixelSize: Theme.sp(24)
                                 }
                                 M3Text {
                                     Layout.fillWidth: true
@@ -112,7 +127,7 @@ Scope {
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 4
                                     elide: Text.ElideRight
-                                    font.pixelSize: 15
+                                    font.pixelSize: Theme.sp(15)
                                     color: Theme.fgSurfaceVariant
                                 }
                                 Flow {
@@ -144,7 +159,7 @@ Scope {
                                     text: service.flow && service.flow.selectedIdentity ? service.flow.selectedIdentity.displayName : ""
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
-                                    font.pixelSize: 15
+                                    font.pixelSize: Theme.sp(15)
                                 }
                                 M3Field {
                                     id: credential
@@ -179,7 +194,7 @@ Scope {
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 3
                                     elide: Text.ElideRight
-                                    font.pixelSize: 14
+                                    font.pixelSize: Theme.sp(14)
                                     color: service.flow && (service.flow.supplementaryIsError || service.flow.failed) ? Theme.error : Theme.fgSurfaceVariant
                                 }
                                 RowLayout {
@@ -210,6 +225,7 @@ Scope {
                                             if (service.active) credential.forceActiveFocus()
                                         }
                                     }
+                                }
                                 }
                             }
                         }

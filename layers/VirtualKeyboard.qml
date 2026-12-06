@@ -17,8 +17,8 @@ Layer {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "tablet-m3-keyboard"
     exclusionMode: splitActive ? ExclusionMode.Normal : ExclusionMode.Ignore
-    // Minus the 33 px bottom gaps_out (hypr/tablet-m3.lua) that already keeps tiles off the gesture strip.
-    exclusiveZone: splitActive ? window.implicitHeight - 33 : 0
+    // Minus the 42 px bottom gaps_out (hypr/tablet-m3.lua) that already keeps tiles off the gesture strip.
+    exclusiveZone: splitActive ? window.implicitHeight - 42 : 0
     anchors { left: true; right: true; bottom: true }
     margins.bottom: 0
     implicitHeight: keyboard.implicitHeight + 22 + bottomSafeInset

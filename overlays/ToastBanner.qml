@@ -88,6 +88,9 @@ Layer {
         color: Theme.surfaceContainerHigh
         border.color: banner.critical ? Theme.error : Theme.outlineVariant
         border.width: 1
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: (banner.senderName ? banner.senderName + ": " : "") + banner.headline
+        Accessible.description: banner.detail
 
         TapHandler {
             onTapped: {
@@ -170,7 +173,7 @@ Layer {
                 textFormat: Text.PlainText
                 width: parent.width
                 elide: Text.ElideRight
-                font.pixelSize: 13
+                font.pixelSize: Theme.sp(13)
                 color: banner.critical ? Theme.error : Theme.primary
             }
             M3Text {
@@ -179,7 +182,7 @@ Layer {
                 visible: text.length > 0
                 width: parent.width
                 elide: Text.ElideRight
-                font.pixelSize: 17
+                font.pixelSize: Theme.sp(17)
                 font.weight: Font.Medium
             }
             M3Text {
@@ -190,7 +193,7 @@ Layer {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                font.pixelSize: 14
+                font.pixelSize: Theme.sp(14)
                 color: Theme.fgSurfaceVariant
             }
         }
