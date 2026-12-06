@@ -116,7 +116,6 @@ Layer {
             shade.cancelAllDrags();
             editingTiles = false;
             closeDetail();
-            powerMenu.close();
             wifiPassPopup.close();
         }
     }
@@ -373,7 +372,7 @@ Layer {
             | PointerHandler.ApprovesCancellation
         property bool allowStart: true
         enabled: active || inFlight || (allowStart && shade.interactive
-            && !powerMenu.visible && !wifiPassPopup.visible && !volumeSlider.pressed && !brightness.pressed)
+            && !ShellState.powerMenuOpen && !wifiPassPopup.visible && !volumeSlider.pressed && !brightness.pressed)
 
         property bool inFlight: false
         property real startProgress: 1
@@ -463,8 +462,8 @@ Layer {
             onActivated: {
                 if (wifiPassPopup.visible)
                     wifiPassPopup.close();
-                else if (powerMenu.visible)
-                    powerMenu.close();
+                else if (ShellState.powerMenuOpen)
+                    ShellState.closePowerMenu();
                 else if (shade.detailPanel.length)
                     shade.closeDetail();
                 else if (shade.editingTiles)
@@ -598,10 +597,7 @@ Layer {
                     ToolbarIconBtn {
                         Accessible.name: qsTr("Power options")
                         svgPath: "M 10 2.8 L 10 9.8 M 6.2 5.2 A 6.2 6.2 0 1 0 13.8 5.2"
-                        onClicked: {
-                            Haptics.uiTick();
-                            powerMenu.open();
-                        }
+                        onClicked: ShellState.openPowerMenu()
                     }
                 }
 
@@ -1359,99 +1355,6 @@ Layer {
                 ShadeCloseDrag {
                     id: handleDrag
                     dragThreshold: 8
-                }
-            }
-        }
-
-        Popup {
-            id: powerMenu
-            x: Math.round((canvas.width - width) / 2)
-            y: Math.round((canvas.height - height) / 2)
-            width: Math.min(340, canvas.width - 40)
-            padding: 20
-            modal: true
-            dim: true
-            focus: true
-            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-            background: Rectangle {
-                radius: 28
-                color: Theme.surfaceContainerHigh
-                border.width: 1
-                border.color: Theme.outlineVariant
-            }
-            Overlay.modal: Rectangle { color: Theme.scrimFor(0.45) }
-
-            contentItem: ColumnLayout {
-                spacing: 10
-
-                M3Text {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 4
-                    text: qsTr("Power options")
-                    font.pixelSize: 22
-                    font.weight: Font.Medium
-                }
-
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Screen off")
-                    onClicked: {
-                        Haptics.uiTick();
-                        powerMenu.close();
-                        Compositor.powerAction("screen-off");
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Lock screen")
-                    onClicked: {
-                        Haptics.uiTick();
-                        powerMenu.close();
-                        Compositor.requestLock();
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Sleep")
-                    onClicked: {
-                        Haptics.uiTick();
-                        powerMenu.close();
-                        Compositor.powerAction("suspend");
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Restart")
-                    onClicked: {
-                        Haptics.heavy();
-                        powerMenu.close();
-                        Compositor.powerAction("reboot");
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Reboot to Fastboot")
-                    onClicked: {
-                        Haptics.heavy();
-                        powerMenu.close();
-                        Compositor.powerAction("fastboot");
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    filled: true
-                    text: qsTr("Power off")
-                    onClicked: {
-                        Haptics.heavy();
-                        powerMenu.close();
-                        Compositor.powerAction("poweroff");
-                    }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Cancel")
-                    onClicked: powerMenu.close()
                 }
             }
         }

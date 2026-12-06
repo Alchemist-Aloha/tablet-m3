@@ -436,6 +436,18 @@ Singleton {
         onTriggered: if (!sleepWatch.running && sleepWatch.command.length > 0) sleepWatch.running = true
     }
 
+    // Hold logind's handle-power-key inhibitor while Tablet M3 is active so Hyprland receives
+    // both press and release of XF86PowerOff (enabling short-press sleep/DPMS and long-press
+    // power menu on both battery and charger). Released automatically when Tablet M3 exits.
+    Process {
+        id: powerKeyInhibit
+        command: Quickshell.env("TABLET_M3_ISOLATED") !== "1"
+            ? ["systemd-inhibit", "--what=handle-power-key", "--who=tablet-m3", "--mode=block",
+               "--why=Tablet M3 handles short and long press of the power button", "sleep", "infinity"]
+            : []
+        running: command.length > 0
+    }
+
     Process { id: touchSync }
 
     // Key injection process with 2.2s hang watchdog

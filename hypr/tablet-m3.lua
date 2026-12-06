@@ -131,10 +131,13 @@ active_command("XF86AudioMute", "hardware mute", {locked = true})
 active_command("XF86MonBrightnessUp", "hardware brightness 0.05", {locked = true, repeating = true})
 active_command("XF86MonBrightnessDown", "hardware brightness -0.05", {locked = true, repeating = true})
 
--- Power button: on charger toggles screen DPMS only; on battery enters s2idle.
+-- Power button: short press blanks screen on charger or enters s2idle on battery;
+-- long press (~650 ms) opens the Tablet M3 power menu.
 hl.unbind("XF86PowerOff")
-hl.bind("XF86PowerOff", hl.dsp.exec_cmd(quote(root .. "/bin/tablet-m3-control") .. " power-button DSI-1"),
-    { locked = true, release = true, ignore_mods = true, description = "Sleep: blank screen on charger, s2idle on battery" })
+hl.bind("XF86PowerOff", hl.dsp.exec_cmd(quote(root .. "/bin/tablet-m3-control") .. " power-button-down DSI-1"),
+    { locked = true, ignore_mods = true, description = "Power button press (arms long-press power menu)" })
+hl.bind("XF86PowerOff", hl.dsp.exec_cmd(quote(root .. "/bin/tablet-m3-control") .. " power-button-up DSI-1"),
+    { locked = true, release = true, ignore_mods = true, description = "Power button release (sleep/DPMS on short press)" })
 
 local grass = hl.plugin.hyprgrass
 if not grass then return end

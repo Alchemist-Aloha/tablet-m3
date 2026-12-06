@@ -225,6 +225,40 @@ case ${1:-} in
     power-button)
         handle_power_button "${2:-DSI-1}"
         ;;
+    power-button-down)
+        output=${2:-DSI-1}
+        press_ms=$(date +%s%3N)
+        printf '%s\n' "$press_ms" > "$state_dir/power-press-ms"
+        rm -f "$state_dir/power-long-fired"
+        (
+            sleep 0.65
+            cur_ms=
+            read -r cur_ms 2>/dev/null < "$state_dir/power-press-ms" || cur_ms=
+            if [[ $cur_ms == "$press_ms" ]]; then
+                printf '%s\n' "$press_ms" > "$state_dir/power-long-fired"
+                set_dpms on "$output" >/dev/null 2>&1 || true
+                "$root_dir/bin/qs" ipc -c tablet-m3 call shell powerMenu >/dev/null 2>&1 || true
+            fi
+        ) </dev/null >/dev/null 2>&1 &
+        ;;
+    power-button-up)
+        output=${2:-DSI-1}
+        press_ms=
+        fired_ms=
+        read -r press_ms 2>/dev/null < "$state_dir/power-press-ms" || press_ms=
+        read -r fired_ms 2>/dev/null < "$state_dir/power-long-fired" || fired_ms=
+        rm -f "$state_dir/power-press-ms" "$state_dir/power-long-fired"
+        if [[ -n $press_ms && $fired_ms == "$press_ms" ]]; then
+            exit 0
+        fi
+        if [[ $press_ms =~ ^[0-9]+$ ]]; then
+            now_ms=$(date +%s%3N)
+            if (( now_ms - press_ms >= 650 )); then
+                exit 0
+            fi
+        fi
+        handle_power_button "$output"
+        ;;
     resume)
         output=${2:-DSI-1}
         set_dpms on "$output"

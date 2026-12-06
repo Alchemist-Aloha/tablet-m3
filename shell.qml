@@ -86,6 +86,7 @@ ShellRoot {
     VirtualKeyboard { blocked: polkit.active }
     HardwareOsd {}
     ToastBanner { id: toast }
+    PowerMenu {}
     PolkitDialog { id: polkit; enabled: !root.isolated }
     Binding { target: ShellState; property: "oskBlocked"; value: polkit.active }
     Binding { target: Theme; property: "reduceMotion"; value: ShellState.reduceMotion }
@@ -187,6 +188,7 @@ ShellRoot {
         function recents(): void { ShellState.showRecents(); }
         function close(): void { if (!ShellState.locked) ShellState.closePanels(); }
         function back(): void { ShellState.back(); }
+        function powerMenu(): void { if (!ShellState.locked) ShellState.openPowerMenu(); }
     }
     IpcHandler {
         target: "settings"

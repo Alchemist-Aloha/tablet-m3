@@ -18,6 +18,7 @@ Singleton {
     property bool recentsOpen: false
     property bool settingsOpen: false
     property bool settingsWindow: false
+    property bool powerMenuOpen: false
     property alias locked: lockState.locked
     readonly property bool lockSecure: locker.secure
     property bool oskRequested: false
@@ -130,6 +131,7 @@ Singleton {
         recentsOpen = false;
         settingsOpen = false;
         settingsWindow = false;
+        powerMenuOpen = false;
         hideOsk();
     }
 
@@ -344,9 +346,21 @@ Singleton {
         settingsOpen = true;
     }
 
+    function openPowerMenu() {
+        if (locked) return;
+        Haptics.heavy();
+        hideOsk();
+        powerMenuOpen = true;
+    }
+
+    function closePowerMenu() {
+        powerMenuOpen = false;
+    }
+
     function back() {
         if (locked) return;
-        if (oskRequested) hideOsk();
+        if (powerMenuOpen) closePowerMenu();
+        else if (oskRequested) hideOsk();
         else if (settingsOpen || shadeProgress > 0.02 || recentsOpen) closePanels();
         else if (homePopupOpen) dismissHomePopups();
         else Compositor.back();
