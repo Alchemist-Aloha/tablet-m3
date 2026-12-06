@@ -503,7 +503,10 @@ case ${1:-} in
         if [[ -n ${TERMINAL:-} ]] && command -v "$TERMINAL" >/dev/null 2>&1; then
             run_in_term "$(command -v "$TERMINAL")" "${cmd[@]}"
         fi
-        for candidate in konsole foot ghostty kitty alacritty wezterm xterm uxterm; do
+        # Prefer foot over konsole: Konsole's QScroller only scrolls primary-screen history
+        # and drops touch drags in alternate-screen / mouse-tracking TUIs (btop, htop, vim, less),
+        # whereas foot translates touch drags into SGR wheel events / alternate-screen arrows.
+        for candidate in foot konsole ghostty kitty alacritty wezterm xterm uxterm; do
             if command -v "$candidate" >/dev/null 2>&1; then
                 run_in_term "$(command -v "$candidate")" "${cmd[@]}"
             fi
