@@ -347,6 +347,23 @@ Scope {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
+                    SettingText { text: "Screen timeout" }
+                    Repeater {
+                        model: [{ label: "30s", value: 30 }, { label: "1m", value: 60 }, { label: "2m", value: 120 }, { label: "5m", value: 300 }, { label: "10m", value: 600 }, { label: "Never", value: 0 }]
+                        delegate: M3Button {
+                            required property var modelData
+                            text: modelData.label
+                            selected: ShellState.screenTimeout === modelData.value
+                            onClicked: {
+                                Haptics.uiTick()
+                                ShellState.screenTimeout = modelData.value
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     visible: body.outputName === "DSI-1"
                     SettingText { text: body.currentHz > 0 ? "Refresh rate · " + body.currentHz + " Hz" : "Refresh rate" }
                     Repeater {

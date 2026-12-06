@@ -24,6 +24,25 @@ ShellRoot {
         void Haptics.binary;
     }
 
+    // Screen timeout: DPMS off after ShellState.screenTimeout s without input; wake only what we turned off,
+    // so a screen switched off with the power button is not woken by a stray touch.
+    IdleMonitor {
+        id: screenIdle
+        property bool screenOffByIdle: false
+        enabled: ShellState.screenTimeout > 0
+        timeout: ShellState.screenTimeout
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (isIdle) {
+                screenOffByIdle = true;
+                Quickshell.execDetached(["bash", Compositor.helper, "dpms", "off", Compositor.panelOutput]);
+            } else if (screenOffByIdle) {
+                screenOffByIdle = false;
+                Quickshell.execDetached(["bash", Compositor.helper, "dpms", "on", Compositor.panelOutput]);
+            }
+        }
+    }
+
     NotificationServer {
         id: server
         actionsSupported: true

@@ -45,6 +45,7 @@ Singleton {
     property alias lockNotifications: saved.lockNotifications
     property alias oskSplitMode: saved.oskSplitMode
     property alias showRefreshRate: saved.showRefreshRate
+    property alias screenTimeout: saved.screenTimeout
 
     property real backProgress: 0
     property real backDistance: 0
@@ -520,6 +521,7 @@ Singleton {
             property bool lockNotifications: true
             property bool oskSplitMode: false
             property bool showRefreshRate: false
+            property int screenTimeout: 120 // seconds, 0 = never
         }
     }
 
