@@ -20,7 +20,8 @@ It brings an Android-style tablet experience to Wayland: edge-to-edge full-scree
   - Live Wayland window previews (`ScreencopyView`), swipe-up card dismissal with rubber-band physics, **split-screen pairing**, freeform floating toggle, and "Clear all".
 - **Full-Width On-Screen Keyboard (`layers/VirtualKeyboard.qml`, `components/TouchKeys.qml`)**
   - Flush bottom panel rendered below the compact bottom pull-up gesture indicator so navigation gestures are never blocked.
-  - Full-width layout with utility row (`Esc`, `Tab`, `Ctrl`, `Alt`, arrows, Clipboard history, Input Method switch), long-press alternate characters/digits, built-in **Emoji picker**, **Clipboard history**, drag-down-to-hide handle, and `fcitx5` focus integration (`hypr/fcitx-focus.cpp`).
+  - External apps get a terminal shortcut row (`Esc`, `Tab`, one-shot `Ctrl`/`Alt`, and cursor arrows), direct `-` and `/`, and an `Fn` layer with F1–F12, Home/End, PgUp/PgDn, Insert, and Delete. Arm Shift before Tab for reverse completion; modifiers can be combined.
+  - Long-press alternates, emoji, clipboard history, input method switching, drag-to-hide, and `fcitx5` focus integration (`hypr/fcitx-focus.cpp`).
 - **Haptic Feedback (`hypr/haptics.c`, `singletons/Haptics.qml`)**
   - Persistent low-latency Linux `evdev` force-feedback daemon supporting dual-motor LRA actuators (distinct profiles for key tap, modifier tap, UI tick, and heavy long-press).
 - **Touch Gestures & Edge Controls (`layers/EdgeHitboxes.qml`, `shell.qml`)**

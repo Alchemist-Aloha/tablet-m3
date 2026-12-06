@@ -17,7 +17,8 @@ Layer {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "tablet-m3-keyboard"
     exclusionMode: splitActive ? ExclusionMode.Normal : ExclusionMode.Ignore
-    exclusiveZone: splitActive ? window.implicitHeight : 0
+    // Minus the 33 px bottom gaps_out (hypr/tablet-m3.lua) that already keeps tiles off the gesture strip.
+    exclusiveZone: splitActive ? window.implicitHeight - 33 : 0
     anchors { left: true; right: true; bottom: true }
     margins.bottom: 0
     implicitHeight: keyboard.implicitHeight + 22 + bottomSafeInset
@@ -87,8 +88,8 @@ Layer {
 
         TouchKeys {
             id: keyboard
-            width: Math.max(0, parent.width - 16)
-            y: 20
+            width: Math.max(0, parent.width - 24)
+            y: 22
             anchors.horizontalCenter: parent.horizontalCenter
             enabled: !window.blocked && ShellState.oskRequested && !ShellState.locked
             auxiliaryHide: true

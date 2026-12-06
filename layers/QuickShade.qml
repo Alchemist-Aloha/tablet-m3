@@ -32,11 +32,11 @@ Layer {
 
     readonly property var tiles: ({
         wifi: { label: qsTr("Wi-Fi"), icon: "network-wireless", expandable: true },
-        bluetooth: { label: qsTr("Bluetooth"), icon: "bluetooth", expandable: true },
+        bluetooth: { label: qsTr("Bluetooth"), icon: "network-bluetooth", expandable: true },
         rotation: { label: qsTr("Rotation lock"), icon: "object-rotate-right", expandable: false },
         dnd: { label: qsTr("Do Not Disturb"), icon: "notifications-disabled", expandable: false },
         nightlight: { label: qsTr("Night light"), icon: "redshift-status-on", expandable: false },
-        autobrightness: { label: qsTr("Adaptive"), icon: "display-brightness-symbolic", expandable: false },
+        autobrightness: { label: qsTr("Adaptive"), icon: "brightness-high-symbolic", expandable: false },
         power: { label: qsTr("Power mode"), icon: "battery-profile-powersave", expandable: false },
         screenshot: { label: qsTr("Screenshot"), icon: "applets-screenshooter", expandable: false }
     })
@@ -589,9 +589,9 @@ Layer {
                                         text: qsTr("Wi-Fi")
                                         font.pixelSize: 22
                                     }
-                                    M3Button {
-                                        text: Compositor.wifiEnabled ? qsTr("On") : qsTr("Off")
-                                        selected: Compositor.wifiEnabled
+                                    M3Switch {
+                                        text: qsTr("Wi-Fi")
+                                        checked: Compositor.wifiEnabled
                                         onClicked: { Haptics.uiTick(); Compositor.toggleWifi(); }
                                     }
                                     M3Button {
@@ -763,9 +763,9 @@ Layer {
                                         text: qsTr("Bluetooth")
                                         font.pixelSize: 22
                                     }
-                                    M3Button {
-                                        text: Compositor.bluetoothEnabled ? qsTr("On") : qsTr("Off")
-                                        selected: Compositor.bluetoothEnabled
+                                    M3Switch {
+                                        text: qsTr("Bluetooth")
+                                        checked: Compositor.bluetoothEnabled
                                         onClicked: { Haptics.uiTick(); Compositor.toggleBluetooth(); }
                                     }
                                     M3Button {

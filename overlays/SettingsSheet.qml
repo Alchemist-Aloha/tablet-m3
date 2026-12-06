@@ -250,9 +250,9 @@ Scope {
                     Layout.fillWidth: true
                     spacing: 8
                     SettingText { text: "Keyboard keystroke haptics" }
-                    M3Button {
-                        text: ShellState.keyHaptics ? "On" : "Off"
-                        selected: ShellState.keyHaptics
+                    M3Switch {
+                        text: "Keyboard keystroke haptics"
+                        checked: ShellState.keyHaptics
                         onClicked: {
                             ShellState.keyHaptics = !ShellState.keyHaptics
                             if (ShellState.keyHaptics) Haptics.test()
@@ -263,9 +263,9 @@ Scope {
                     Layout.fillWidth: true
                     spacing: 8
                     SettingText { text: "UI and gesture haptics" }
-                    M3Button {
-                        text: ShellState.uiHaptics ? "On" : "Off"
-                        selected: ShellState.uiHaptics
+                    M3Switch {
+                        text: "UI and gesture haptics"
+                        checked: ShellState.uiHaptics
                         onClicked: {
                             ShellState.uiHaptics = !ShellState.uiHaptics
                             if (ShellState.uiHaptics) Haptics.uiTick()
@@ -301,9 +301,9 @@ Scope {
                     Layout.fillWidth: true
                     spacing: 8
                     SettingText { text: "Night light (warm blue-light filter)" }
-                    M3Button {
-                        text: Compositor.nightLightEnabled ? "On" : "Off"
-                        selected: Compositor.nightLightEnabled
+                    M3Switch {
+                        text: "Night light (warm blue-light filter)"
+                        checked: Compositor.nightLightEnabled
                         onClicked: {
                             Haptics.uiTick()
                             Compositor.toggleNightLight()
@@ -314,9 +314,9 @@ Scope {
                     Layout.fillWidth: true
                     spacing: 8
                     SettingText { text: "Adaptive brightness" }
-                    M3Button {
-                        text: Compositor.autoBrightnessEnabled ? "Auto" : "Manual"
-                        selected: Compositor.autoBrightnessEnabled
+                    M3Switch {
+                        text: "Adaptive brightness"
+                        checked: Compositor.autoBrightnessEnabled
                         onClicked: {
                             Haptics.uiTick()
                             Compositor.toggleAutoBrightness()
@@ -412,10 +412,9 @@ Scope {
                     Layout.fillWidth: true
                     spacing: 8
                     SettingText { text: "Window blur" }
-                    M3Button {
-                        text: Compositor.decorationBlur ? "On" : "Off"
-                        selected: Compositor.decorationBlur
-                        Accessible.name: Compositor.decorationBlur ? "Turn window blur off" : "Turn window blur on"
+                    M3Switch {
+                        text: "Window blur"
+                        checked: Compositor.decorationBlur
                         onClicked: {
                             Haptics.uiTick()
                             Compositor.setDecoration(Compositor.decorationGaps, !Compositor.decorationBlur)

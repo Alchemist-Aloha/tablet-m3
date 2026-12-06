@@ -481,7 +481,8 @@ case ${1:-} in
     decoration)
         gaps=$2 blur=$3
         [[ $gaps =~ ^[0-9]+$ && $gaps -le 32 && ( $blur == true || $blur == false ) ]] || exit 2
-        hyprctl eval "hl.config({ general={gaps_out=$gaps,gaps_in=$((gaps / 2))}, decoration={blur={enabled=$blur}} })" >/dev/null
+        nav_reserve=33 # bottom gesture strip; keep in sync with hypr/tablet-m3.lua
+        hyprctl eval "hl.config({ general={gaps_out={top=$gaps,right=$gaps,bottom=$((gaps + nav_reserve)),left=$gaps},gaps_in=$((gaps / 2))}, decoration={blur={enabled=$blur}} })" >/dev/null
         read_decoration
         ;;
     read-decoration) read_decoration ;;

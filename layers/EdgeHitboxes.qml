@@ -232,6 +232,7 @@ Scope {
         visible: !ShellState.locked
         implicitHeight: 34
         anchors { bottom: true; left: true; right: true }
+        // App windows keep clear of this strip via the bottom gaps_out in hypr/tablet-m3.lua.
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Overlay

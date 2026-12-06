@@ -12,7 +12,7 @@ Layer {
     property bool observedVolume: false
     readonly property bool muted: !brightnessMode && Compositor.muted
     readonly property real value: muted ? 0 : Math.max(0, brightnessMode ? Compositor.brightness : Compositor.volume)
-    readonly property bool showing: expiry.running && !ShellState.locked
+    readonly property bool showing: (expiry.running || trackMouse.pressed) && !ShellState.locked
 
     function brieflyShow(forBrightness: bool): void {
         if (ShellState.locked) return
@@ -23,9 +23,9 @@ Layer {
     onShowingChanged: revealSpring.animateTo(showing ? 1 : 0, 0)
 
     anchors.right: true
-    margins.right: 20
-    implicitWidth: 244
-    implicitHeight: 96
+    margins.right: 12
+    implicitWidth: 64
+    implicitHeight: 244
     WlrLayershell.namespace: "tablet-m3-osd"
     visible: !ShellState.locked && revealSpring.value > 0.005
     // Interactive while visible so user can directly drag Volume/Brightness like Android OSD
@@ -91,56 +91,78 @@ Layer {
         x: Math.round(24 * (1 - revealSpring.value))
         scale: 0.94 + 0.06 * revealSpring.value
         opacity: ShellState.clamp(revealSpring.value * 1.2)
-        radius: 26
+        radius: width / 2
         color: Theme.surfaceContainerHigh
         border.color: Theme.outlineVariant
         border.width: 1
 
-        Row {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 18
-            spacing: 8
+        // Icon on top (tap to toggle mute in volume mode)
+        Item {
+            id: iconHit
+            anchors {
+                top: parent.top
+                topMargin: 10
+                horizontalCenter: parent.horizontalCenter
+            }
+            width: 44
+            height: 40
+            Accessible.name: osd.brightnessMode ? qsTr("Brightness") : (osd.muted ? qsTr("Unmute") : qsTr("Mute"))
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 40
+                height: 40
+                radius: 20
+                color: iconMouse.pressed && !osd.brightnessMode
+                    ? Theme.scrimFor(0.18)
+                    : (osd.muted ? Theme.primaryContainer : "transparent")
+            }
 
             Image {
-                width: 20
-                height: 20
-                source: Quickshell.iconPath(osd.brightnessMode ? "display-brightness-symbolic"
-                    : osd.muted ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic", true)
+                anchors.centerIn: parent
+                width: 22
+                height: 22
+                source: Quickshell.iconPath(osd.brightnessMode
+                    ? "brightness-high-symbolic"
+                    : (osd.muted || osd.value <= 0.001)
+                        ? "audio-volume-muted-symbolic"
+                        : osd.value < 0.34
+                            ? "audio-volume-low-symbolic"
+                            : osd.value < 0.67
+                                ? "audio-volume-medium-symbolic"
+                                : "audio-volume-high-symbolic", true)
                 visible: status === Image.Ready
             }
-            M3Text {
-                width: parent.width - x - level.implicitWidth - 8
-                text: osd.brightnessMode ? "Brightness" : "Volume"
-                font.pixelSize: 15
-                font.weight: Font.Medium
-            }
-            M3Text {
-                id: level
-                text: osd.muted ? "Muted" : Math.round(osd.value * 100) + "%"
-                font.pixelSize: 14
-                color: Theme.fgSurfaceVariant
+
+            MouseArea {
+                id: iconMouse
+                anchors.fill: parent
+                enabled: !osd.brightnessMode
+                onClicked: {
+                    Haptics.uiTick()
+                    Compositor.toggleMute()
+                    expiry.restart()
+                }
             }
         }
 
-        // Touch-draggable slider track (just like stock Android volume/brightness OSD)
+        // Touch-draggable vertical slider track (like stock Android edge volume/brightness OSD)
         Item {
             id: trackHit
             anchors {
+                top: iconHit.bottom
+                topMargin: 6
+                bottom: level.top
+                bottomMargin: 10
                 left: parent.left
                 right: parent.right
-                bottom: parent.bottom
-                leftMargin: 16
-                rightMargin: 16
-                bottomMargin: 10
             }
-            height: 36
+            Accessible.name: osd.brightnessMode ? qsTr("Brightness") : qsTr("Volume")
 
             property double lastBrightEmit: 0
 
-            function applyAtX(px: real): void {
-                const ratio = Math.max(0, Math.min(1, px / Math.max(1, width)))
+            function applyAtY(py: real): void {
+                const ratio = Math.max(0, Math.min(1, 1 - py / Math.max(1, height)))
                 expiry.restart()
                 if (osd.brightnessMode) {
                     const now = Date.now()
@@ -149,34 +171,70 @@ Layer {
                         Compositor.setBrightness(Math.max(0.01, ratio))
                     }
                 } else {
+                    if (Compositor.muted && ratio > 0) Compositor.toggleMute()
                     Compositor.setVolume(ratio)
                 }
             }
 
             Rectangle {
-                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                height: 12
-                radius: 6
+                id: trackBg
+                anchors {
+                    top: parent.top
+                    bottom: parent.bottom
+                    horizontalCenter: parent.horizontalCenter
+                }
+                width: 14
+                radius: width / 2
                 color: Theme.outlineVariant
+
                 Rectangle {
-                    width: Math.min(1, osd.value) * parent.width
-                    height: parent.height
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        bottom: parent.bottom
+                    }
+                    height: osd.value <= 0 ? 0 : Math.max(parent.width, Math.min(1, osd.value) * parent.height)
                     radius: parent.radius
                     color: Theme.primary
+
+                    Behavior on height {
+                        enabled: !trackMouse.pressed
+                        NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                    }
                 }
             }
 
             MouseArea {
+                id: trackMouse
                 anchors.fill: parent
-                onPressed: mouse => trackHit.applyAtX(mouse.x)
-                onPositionChanged: mouse => { if (pressed) trackHit.applyAtX(mouse.x) }
+                onPressed: mouse => trackHit.applyAtY(mouse.y)
+                onPositionChanged: mouse => { if (pressed) trackHit.applyAtY(mouse.y) }
                 onReleased: mouse => {
+                    expiry.restart()
                     if (osd.brightnessMode) {
-                        const ratio = Math.max(0.01, Math.min(1, mouse.x / Math.max(1, trackHit.width)))
+                        const ratio = Math.max(0.01, Math.min(1, 1 - mouse.y / Math.max(1, trackHit.height)))
                         Compositor.setBrightness(ratio)
                     }
                 }
             }
+        }
+
+        // Level number below the bar
+        M3Text {
+            id: level
+            anchors {
+                bottom: parent.bottom
+                bottomMargin: 14
+                left: parent.left
+                right: parent.right
+                leftMargin: 4
+                rightMargin: 4
+            }
+            horizontalAlignment: Text.AlignHCenter
+            text: osd.muted ? "0%" : Math.round(osd.value * 100) + "%"
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            color: osd.muted ? Theme.fgSurfaceVariant : Theme.fgSurface
         }
     }
 }

@@ -50,7 +50,10 @@ end
 hl.config({
     general = {
         gaps_in = 0,
-        gaps_out = 0,
+        -- Bottom 33 logical px (exact 88 physical px at 8/3 scale) keeps tiled apps clear of the
+        -- 34px gesture strip; a gap, not an exclusive zone, so shell overlays still reach the edge.
+        -- Keep in sync with nav_reserve in bin/tablet-m3-control.
+        gaps_out = {top = 0, right = 0, bottom = 33, left = 0},
         border_size = 0,
     },
     decoration = {
