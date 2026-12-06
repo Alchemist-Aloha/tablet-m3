@@ -457,6 +457,10 @@ case ${1:-} in
             esac
         done
         ((${#cmd[@]} > 0)) || exit 2
+        if [[ $(locale charmap 2>/dev/null || true) != UTF-8 ]]; then
+            unset LC_ALL LC_CTYPE
+            export LANG=C.UTF-8
+        fi
         if [[ -n $workdir && -d $workdir ]]; then
             cd -- "$workdir"
         elif [[ -d ${HOME:-} ]]; then
