@@ -567,6 +567,14 @@ case ${1:-} in
         unset LD_LIBRARY_PATH
         case ${2:-} in
             suspend) systemctl suspend ;;
+            logout)
+                if [[ $(hyprctl eval "hl.dispatch(hl.dsp.exit())" 2>/dev/null || true) != ok ]]; then
+                    if [[ $(hyprctl dispatch exit 2>/dev/null || true) != ok ]]; then
+                        session=$(loginctl show-seat seat0 --property=ActiveSession --value 2>/dev/null || true)
+                        [[ -n $session ]] && loginctl terminate-session "$session"
+                    fi
+                fi
+                ;;
             reboot)
                 busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SetRebootParameter s "" >/dev/null 2>&1 || true
                 systemctl reboot

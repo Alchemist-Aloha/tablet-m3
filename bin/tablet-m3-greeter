@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+root_dir=$(cd -- "$script_dir/.." && pwd)
+
+if [[ ${1:-} == --ui ]]; then
+    qs -p "$root_dir/greeter.qml" || true
+    hyprctl eval "hl.dispatch(hl.dsp.exit())" >/dev/null 2>&1 || true
+    exit 0
+fi
+
+export TABLET_M3_ISOLATED=1
+export TABLET_M3_GREETER_ROOT="$root_dir"
+export XDG_STATE_HOME="${XDG_RUNTIME_DIR:-/tmp}/tablet-m3-greeter-state"
+export XDG_CACHE_HOME="${XDG_RUNTIME_DIR:-/tmp}/tablet-m3-greeter-cache"
+mkdir -p "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+
+exec start-hyprland -- --config "$root_dir/greeter/hyprland.lua"

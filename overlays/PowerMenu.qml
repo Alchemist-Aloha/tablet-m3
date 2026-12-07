@@ -60,90 +60,108 @@ Layer {
             id: card
             anchors.centerIn: parent
             width: Math.min(340, parent.width - 40)
-            height: contentCol.implicitHeight + 40
+            height: Math.min(contentCol.implicitHeight + 40, parent.height - 40)
             scale: Theme.reduceMotion ? 1.0 : 0.94 + 0.06 * revealSpring.value
             opacity: ShellState.clamp(root.progress * 1.4)
             radius: 28
             color: Theme.surfaceContainer
             border.width: 1
             border.color: Theme.outlineVariant
+            clip: true
 
             TapHandler {}
 
-            ColumnLayout {
-                id: contentCol
+            Flickable {
                 anchors { fill: parent; margins: 20 }
-                spacing: 10
+                contentWidth: width
+                contentHeight: contentCol.implicitHeight
+                interactive: contentHeight > height
+                clip: true
 
-                M3Text {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 4
-                    text: qsTr("Power options")
-                    font.pixelSize: Theme.sp(22)
-                    font.weight: Font.Medium
-                }
+                ColumnLayout {
+                    id: contentCol
+                    width: parent.width
+                    spacing: 10
 
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Screen off")
-                    onClicked: {
-                        Haptics.uiTick();
-                        ShellState.closePowerMenu();
-                        Compositor.powerAction("screen-off");
+                    M3Text {
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: 4
+                        text: qsTr("Power options")
+                        font.pixelSize: Theme.sp(22)
+                        font.weight: Font.Medium
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Lock screen")
-                    onClicked: {
-                        Haptics.uiTick();
-                        ShellState.closePowerMenu();
-                        Compositor.requestLock();
+
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Screen off")
+                        onClicked: {
+                            Haptics.uiTick();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("screen-off");
+                        }
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Sleep")
-                    onClicked: {
-                        Haptics.uiTick();
-                        ShellState.closePowerMenu();
-                        Compositor.powerAction("suspend");
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Lock screen")
+                        onClicked: {
+                            Haptics.uiTick();
+                            ShellState.closePowerMenu();
+                            Compositor.requestLock();
+                        }
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Restart")
-                    onClicked: {
-                        Haptics.heavy();
-                        ShellState.closePowerMenu();
-                        Compositor.powerAction("reboot");
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Sleep")
+                        onClicked: {
+                            Haptics.uiTick();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("suspend");
+                        }
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Reboot to Fastboot")
-                    onClicked: {
-                        Haptics.heavy();
-                        ShellState.closePowerMenu();
-                        Compositor.powerAction("fastboot");
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Log out")
+                        onClicked: {
+                            Haptics.heavy();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("logout");
+                        }
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    filled: true
-                    text: qsTr("Power off")
-                    onClicked: {
-                        Haptics.heavy();
-                        ShellState.closePowerMenu();
-                        Compositor.powerAction("poweroff");
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Restart")
+                        onClicked: {
+                            Haptics.heavy();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("reboot");
+                        }
                     }
-                }
-                M3Button {
-                    Layout.fillWidth: true
-                    text: qsTr("Cancel")
-                    onClicked: {
-                        Haptics.uiTick();
-                        ShellState.closePowerMenu();
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Reboot to Fastboot")
+                        onClicked: {
+                            Haptics.heavy();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("fastboot");
+                        }
+                    }
+                    M3Button {
+                        Layout.fillWidth: true
+                        filled: true
+                        text: qsTr("Power off")
+                        onClicked: {
+                            Haptics.heavy();
+                            ShellState.closePowerMenu();
+                            Compositor.powerAction("poweroff");
+                        }
+                    }
+                    M3Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Cancel")
+                        onClicked: {
+                            Haptics.uiTick();
+                            ShellState.closePowerMenu();
+                        }
                     }
                 }
             }
