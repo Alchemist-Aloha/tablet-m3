@@ -14,6 +14,8 @@ mkdir -p -m 700 "$state_dir"
 exec 9>"$state_dir/rotate-watcher.lock"
 flock -n 9 || exit 0
 
+[[ -e $state_dir/rotation-locked ]] && exit 0
+
 # Y700 built-in panel is natively portrait (1904x3040).
 # Verified accelerometer-to-Hyprland transform mapping:
 #   normal    -> 0 (portrait)
@@ -37,7 +39,8 @@ cleanup() {
     fi
     pkill -P $$ -x monitor-sensor 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
 
 # First, make sure touch matches whatever orientation is currently active.
 "$control" sync-touch "$output" >/dev/null 2>&1 || true
@@ -53,6 +56,7 @@ init_orient=$(gdbus call --system \
 if [[ -n $init_orient ]]; then
     init_t=$(map_orientation "$init_orient")
     if [[ -n $init_t ]]; then
+        [[ -e $state_dir/rotation-locked ]] && exit 0
         "$control" rotate "$output" "$init_t" >/dev/null 2>&1 || true
     fi
 fi
@@ -60,7 +64,9 @@ fi
 # Stream orientation changes with debounce (prevents rapid tilt bursts from dropping modesets).
 pending_t=""
 while true; do
-    coproc SENSOR_PROC { exec monitor-sensor --accel 2>"$state_dir/rotate-watcher.log"; }
+    [[ -e $state_dir/rotation-locked ]] && exit 0
+    # Close FD 9 in the coproc so an orphaned monitor-sensor never holds rotate-watcher.lock.
+    coproc SENSOR_PROC { exec 9>&-; exec monitor-sensor --accel 2>"$state_dir/rotate-watcher.log"; }
     sensor_pid=$SENSOR_PROC_PID
 
     while true; do
@@ -72,6 +78,7 @@ while true; do
                 rc=$?
                 if (( rc > 128 )); then
                     # Timeout expired -> orientation settled, apply now.
+                    [[ -e $state_dir/rotation-locked ]] && exit 0
                     "$control" rotate "$output" "$pending_t" >/dev/null 2>&1 || true
                     pending_t=""
                     continue
@@ -83,6 +90,8 @@ while true; do
         else
             IFS= read -r -u "${SENSOR_PROC[0]}" line || break
         fi
+
+        [[ -e $state_dir/rotation-locked ]] && exit 0
 
         case $line in
             *"orientation: "*)         o=${line##*orientation: }; o=${o%)} ;;

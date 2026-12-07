@@ -314,11 +314,13 @@ Singleton {
     function setRotationLocked(locked) { ShellState.rotationLocked = locked; }
     function syncRotation() {
         rotationRestart.stop();
+        if (Quickshell.env("TABLET_M3_ISOLATED") === "1") return;
         const shouldRun = !ShellState.rotationLocked && rotation.command.length > 0;
         if (shouldRun) {
-            if (!rotation.running) rotation.running = true;
+            rotationLockProc.exec(["bash", helper, "rotation-lock", "off"]);
         } else {
             if (rotation.running) rotation.running = false;
+            rotationLockProc.exec(["bash", helper, "rotation-lock", "on"]);
             syncTouchOrientation();
         }
     }
@@ -382,6 +384,16 @@ Singleton {
             if (!ShellState.locked) {
                 Hyprland.refreshMonitors();
                 root.syncTouchOrientation();
+            }
+        }
+    }
+
+    // Synchronizes $state_dir/rotation-locked and cleans up any orphaned rotate watcher
+    Process {
+        id: rotationLockProc
+        onExited: {
+            if (!ShellState.rotationLocked && Quickshell.env("TABLET_M3_ISOLATED") !== "1" && rotation.command.length > 0) {
+                if (!rotation.running) rotation.running = true;
             }
         }
     }

@@ -569,10 +569,13 @@ Layer {
 
         readonly property bool landscape: width > height
         readonly property int sideMargin: landscape ? 36 : 16
-        readonly property int appIconBox: Math.min(56, Math.max(44, Math.floor(Math.min(
+        readonly property int appIconBox: Math.min(60, Math.max(46, Math.floor(Math.min(
             (Math.max(1, width - 2 * sideMargin) / 5) - 18,
-            (Math.max(1, height - 232) / 4) - 36))))
-        readonly property int appIconSize: Math.round(appIconBox * 0.88)
+            (Math.max(1, height - 232) / 4) - 42))))
+        readonly property int appIconRadius: Math.round(appIconBox * 0.30)
+        readonly property int appIconSize: Math.round(appIconBox * 0.66)
+        readonly property int appLabelFontSize: Theme.sp(12)
+        readonly property int appLabelSlotHeight: Math.ceil(appLabelFontSize * 1.55) * 2
 
         // Responsive dock slot metrics (never overflows even with 7 apps in portrait)
         readonly property bool dockInsertPreview: home.dragActive && home.dragMoved
@@ -1012,7 +1015,7 @@ Layer {
                                     id: tileVisual
                                     anchors.centerIn: parent
                                     width: Math.min(parent.width - 8, 128)
-                                    height: Math.min(parent.height - 4, pageContainer.iconBox + 42)
+                                    height: Math.min(parent.height - 4, pageContainer.iconBox + canvas.appLabelSlotHeight + 18)
                                     scale: tileInput.pressed && !tileInput.draggingThis ? 0.92 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
 
@@ -1022,24 +1025,32 @@ Layer {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: 18
-                                        color: tileInput.pressed ? Theme.scrimFor(0.32)
-                                             : tileInput.containsMouse ? Theme.scrimFor(0.16) : "transparent"
+                                        color: tileInput.pressed ? Theme.scrimFor(0.28)
+                                             : tileInput.containsMouse ? Theme.scrimFor(0.14) : "transparent"
                                     }
 
                                     Column {
                                         anchors.centerIn: parent
                                         width: parent.width - 4
-                                        spacing: 6
+                                        spacing: 7
 
-                                        // Clean app icon OR 2x2 Folder squircle (quiet outline at rest)
+                                        // Unified Material 3 squircle backdrop for both app icons and 2x2 folders
                                         Rectangle {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             width: pageContainer.iconBox
                                             height: pageContainer.iconBox
-                                            radius: Math.round(pageContainer.iconBox * 0.30)
-                                            color: cell.isFolder ? Theme.surfaceContainer : "transparent"
-                                            border.width: cell.isFolder ? 1 : 0
-                                            border.color: tileInput.pressed ? Theme.primary : Theme.outlineVariant
+                                            radius: canvas.appIconRadius
+                                            color: tileInput.pressed
+                                                ? Theme.primaryContainer
+                                                : cell.isFolder
+                                                    ? Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.90)
+                                                    : Qt.rgba(Theme.surfaceContainerHigh.r, Theme.surfaceContainerHigh.g, Theme.surfaceContainerHigh.b, 0.84)
+                                            border.width: 1
+                                            border.color: tileInput.pressed
+                                                ? Theme.primary
+                                                : tileInput.containsMouse
+                                                    ? Theme.outline
+                                                    : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.55)
 
                                             IconImage {
                                                 visible: !cell.isFolder
@@ -1059,7 +1070,7 @@ Layer {
                                                     delegate: IconImage {
                                                         required property string modelData
                                                         readonly property var e: home.appById[modelData] || DesktopEntries.byId(modelData)
-                                                        implicitSize: Math.round(pageContainer.iconBox * 0.36)
+                                                        implicitSize: Math.round(pageContainer.iconBox * 0.34)
                                                         asynchronous: true
                                                         source: home.iconSource(e ? e.icon : modelData)
                                                     }
@@ -1067,19 +1078,25 @@ Layer {
                                             }
                                         }
 
-                                        // Pixel-Launcher-style 2-line label with subtle outline contrast
-                                        M3Text {
+                                        // Fixed 2-line label slot keeps every icon aligned regardless of 1- vs 2-line names
+                                        Item {
                                             width: parent.width
-                                            text: cell.displayName
-                                            color: Theme.fgSurface
-                                            font.pixelSize: Theme.sp(12)
-                                            font.weight: Font.Medium
-                                            horizontalAlignment: Text.AlignHCenter
-                                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                            style: Text.Outline
-                                            styleColor: Theme.scrimFor(0.55)
+                                            height: canvas.appLabelSlotHeight
+
+                                            M3Text {
+                                                anchors { top: parent.top; left: parent.left; right: parent.right }
+                                                text: cell.displayName
+                                                color: Theme.fgSurface
+                                                font.pixelSize: canvas.appLabelFontSize
+                                                font.weight: Font.Medium
+                                                horizontalAlignment: Text.AlignHCenter
+                                                lineHeight: 1.18
+                                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                                maximumLineCount: 2
+                                                elide: Text.ElideRight
+                                                style: Text.Outline
+                                                styleColor: Theme.scrimFor(0.55)
+                                            }
                                         }
                                     }
 
@@ -1330,22 +1347,29 @@ Layer {
                             Accessible.name: entry ? entry.name : modelData
 
                             Rectangle {
-                                anchors.fill: parent
-                                radius: 18
-                                color: dockSlot.isReplaceTarget ? Theme.primaryContainer
-                                     : dockInput.pressed ? Theme.primaryContainer
-                                     : dockInput.containsMouse ? Theme.surfaceContainerHigh
-                                     : "transparent"
-                                border.width: dockSlot.isReplaceTarget ? 2 : 0
-                                border.color: Theme.primary
-                            }
-
-                            IconImage {
+                                id: dockIconBackdrop
+                                readonly property int boxSize: Math.min(canvas.appIconBox - 4, dockSlot.width - 6)
                                 anchors.centerIn: parent
                                 anchors.verticalCenterOffset: -3
-                                implicitSize: Math.min(canvas.appIconSize, dockSlot.width - 10)
-                                asynchronous: true
-                                source: home.iconSource(dockSlot.entry ? dockSlot.entry.icon : dockSlot.modelData)
+                                width: boxSize
+                                height: boxSize
+                                radius: Math.round(boxSize * 0.30)
+                                color: dockSlot.isReplaceTarget || dockInput.pressed
+                                    ? Theme.primaryContainer
+                                    : dockInput.containsMouse
+                                        ? Theme.surfaceContainerHighest
+                                        : Qt.rgba(Theme.surfaceContainerHigh.r, Theme.surfaceContainerHigh.g, Theme.surfaceContainerHigh.b, 0.88)
+                                border.width: dockSlot.isReplaceTarget ? 2 : 1
+                                border.color: dockSlot.isReplaceTarget || dockInput.pressed
+                                    ? Theme.primary
+                                    : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.55)
+
+                                IconImage {
+                                    anchors.centerIn: parent
+                                    implicitSize: Math.round(dockIconBackdrop.boxSize * 0.66)
+                                    asynchronous: true
+                                    source: home.iconSource(dockSlot.entry ? dockSlot.entry.icon : dockSlot.modelData)
+                                }
                             }
 
                             Rectangle {
@@ -1450,10 +1474,12 @@ Layer {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: canvas.appIconBox
                     height: canvas.appIconBox
-                    radius: Math.round(canvas.appIconBox * 0.30)
-                    color: dragGhost.isFolder ? Theme.surfaceContainer : "transparent"
-                    border.width: dragGhost.isFolder ? 1 : 0
-                    border.color: Theme.outlineVariant
+                    radius: canvas.appIconRadius
+                    color: dragGhost.isFolder
+                        ? Qt.rgba(Theme.surfaceContainerHighest.r, Theme.surfaceContainerHighest.g, Theme.surfaceContainerHighest.b, 0.92)
+                        : Qt.rgba(Theme.surfaceContainerHigh.r, Theme.surfaceContainerHigh.g, Theme.surfaceContainerHigh.b, 0.88)
+                    border.width: 1
+                    border.color: Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.65)
 
                     IconImage {
                         visible: !dragGhost.isFolder

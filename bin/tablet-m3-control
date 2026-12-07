@@ -385,6 +385,19 @@ case ${1:-} in
     rotate)
         rotate_output "$2" "$3"
         ;;
+    rotation-lock)
+        case ${2:-} in
+            on)
+                : > "$state_dir/rotation-locked"
+                pkill -TERM -u "$UID" -f 'tablet-m3-rotate' 2>/dev/null || true
+                pkill -TERM -u "$UID" -x monitor-sensor 2>/dev/null || true
+                ;;
+            off)
+                rm -f "$state_dir/rotation-locked"
+                ;;
+            *) exit 2 ;;
+        esac
+        ;;
     rotate-step)
         output=${2:-DSI-1}
         cur=$(hyprctl -j monitors all 2>/dev/null | jq -r --arg name "$output" '.[] | select(.name == $name) | .transform' | head -n1)

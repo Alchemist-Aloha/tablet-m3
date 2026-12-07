@@ -10,5 +10,5 @@ if [[ -x $runtime/bin/quickshell ]]; then
     export PATH="$runtime/bin:$PATH"
     exec "$runtime/bin/quickshell" "$@"
 fi
-if [[ -x /usr/bin/qs ]]; then exec /usr/bin/qs "$@"; fi
+# Use the canonical name so tablet-m3-mode recognizes the notification owner.
 exec /usr/bin/quickshell "$@"

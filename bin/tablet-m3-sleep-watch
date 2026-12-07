@@ -29,7 +29,8 @@ cleanup() {
     fi
     pkill -P $$ -x gdbus 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
 
 while true; do
     # Close FD 9 in the coproc so an orphaned gdbus never holds sleep-watch.lock.
